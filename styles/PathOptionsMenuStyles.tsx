@@ -5,11 +5,7 @@ export const PathOptionsMenuStyles = StyleSheet.create({
   trigger: {
     padding: 4,
   },
-  /**
-   * Fills the screen so a tap anywhere closes the menu, but paints nothing —
-   * the screen behind stays exactly as it was. Dimming is reserved for the
-   * delete confirmation.
-   */
+  /** Fills the screen invisibly so a tap outside closes the anchored menu. */
   menuBackdrop: {
     ...StyleSheet.absoluteFill,
   },

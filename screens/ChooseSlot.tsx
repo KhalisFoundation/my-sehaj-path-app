@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Modal,
   PanResponder,
   Platform,
@@ -207,11 +208,16 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     [initial.day, initial.time]
   );
   const originalDurationMinutes = route.params.initialDurationMinutes ?? 15;
+  const routeSelectionKey = `${editingSlotId ?? 'new'}:${
+    route.params.initialStartsAt ?? 'default'
+  }:${route.params.initialDurationMinutes ?? 15}:${route.params.initialRecurrenceRule ?? 'none'}:${
+    route.params.isRecurring === true
+  }`;
   useScreenAnalytics('ChooseSlot', 'ChooseSlot');
   const [day, setDay] = useState(initial.day);
   const [time, setTime] = useState(initial.time);
   const [minutes, setMinutes] = useState<number>(route.params.initialDurationMinutes ?? 15);
-  const [repeat, setRepeat] = useState<RepeatOption>('none');
+  const [repeat, setRepeat] = useState<RepeatOption>(initialRepeat);
   const [repeatPickerOpen, setRepeatPickerOpen] = useState(false);
   const [recurringEditScopeOpen, setRecurringEditScopeOpen] = useState(false);
   // Which turns the edit applies to, chosen in the sheet before saving.
@@ -221,12 +227,13 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [draftDay, setDraftDay] = useState(day);
+  const draftDayRef = useRef(day);
   const [draftTime, setDraftTime] = useState(time);
   const [now, setNow] = useState(() => new Date());
   const [sheetHeight, setSheetHeight] = useState(0);
-  const sheetStartHeight = useRef(0);
   const sheetHeightRef = useRef(0);
   const automaticStartSelectionRef = useRef<string | null>(null);
+  const lastRouteSelectionKeyRef = useRef(routeSelectionKey);
   // True while this sheet is on screen. A request can finish after the sheet was
   // dismissed (Android back, the iOS back gesture), and `navigation.goBack()` is
   // not tied to this sheet: it pops whatever is on top by then, which is the
@@ -245,15 +252,77 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const loadSequenceRef = useRef(0);
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const sheetTranslateY = useRef(new Animated.Value(windowHeight)).current;
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const sheetAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const sheetClosingRef = useRef(false);
+
+  const animateSheetToRest = useCallback(() => {
+    sheetAnimationRef.current?.stop();
+    const animation = Animated.parallel([
+      Animated.spring(sheetTranslateY, {
+        toValue: 0,
+        useNativeDriver: true,
+        bounciness: 0,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+    ]);
+    sheetAnimationRef.current = animation;
+    animation.start();
+  }, [backdropOpacity, sheetTranslateY]);
+
+  const dismissSheet = useCallback(
+    (allowWhileBooking = false) => {
+      if (sheetClosingRef.current || (bookingRef.current && !allowWhileBooking)) {
+        return;
+      }
+      sheetClosingRef.current = true;
+      sheetAnimationRef.current?.stop();
+      const animation = Animated.parallel([
+        Animated.timing(sheetTranslateY, {
+          toValue: windowHeight,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]);
+      sheetAnimationRef.current = animation;
+      animation.start(({ finished }) => {
+        sheetClosingRef.current = false;
+        if (finished && mountedRef.current) {
+          navigation.goBack();
+        }
+      });
+    },
+    [backdropOpacity, navigation, sheetTranslateY, windowHeight]
+  );
+
+  useEffect(() => {
+    animateSheetToRest();
+    return () => sheetAnimationRef.current?.stop();
+  }, [animateSheetToRest]);
 
   // `navigate(ChooseSlot, …)` may reuse an existing sheet in the stack. Keep
   // the displayed local calendar day in sync with the route in that case — in
   // particular, a turn created just after midnight must not be edited as if it
   // belonged to the previous day.
   useEffect(() => {
+    if (lastRouteSelectionKeyRef.current === routeSelectionKey) {
+      return;
+    }
+    lastRouteSelectionKeyRef.current = routeSelectionKey;
     const selection = initialSelection(route.params.initialStartsAt);
     setDay(selection.day);
     setTime(selection.time);
+    draftDayRef.current = selection.day;
     setDraftDay(selection.day);
     setDraftTime(selection.time);
     setMinutes(route.params.initialDurationMinutes ?? 15);
@@ -268,6 +337,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     route.params.initialRecurrenceRule,
     route.params.initialStartsAt,
     route.params.isRecurring,
+    routeSelectionKey,
   ]);
 
   const automaticSelectionKey = `${editingSlotId ?? 'new'}:${
@@ -334,7 +404,11 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       now,
     });
     const nextDay = startOfLocalDay(nextStart);
-    setDay(nextDay);
+    // Keep the existing Date reference when the automatic suggestion remains
+    // on the same calendar day. Replacing it with an equivalent Date rebuilds
+    // `load`, clears the plan, and causes a visible loading → available →
+    // loading → available flicker even though the requested day did not change.
+    setDay((currentDay) => (currentDay.getTime() === nextDay.getTime() ? currentDay : nextDay));
     setTime(nextStart);
     setDraftDay(nextDay);
     setDraftTime(nextStart);
@@ -379,32 +453,42 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     [editingSlotId, isEditing, now, slots, startsAt]
   );
 
-  const chooseTime = useCallback((event: DateTimePickerEvent, selected?: Date) => {
-    if (event.type === 'set' && selected) {
-      setDraftTime(selected);
-      if (Platform.OS === 'android') {
-        setTime(selected);
+  const chooseTime = useCallback(
+    (event: DateTimePickerEvent, selected?: Date) => {
+      if (event.type === 'set' && selected) {
+        automaticStartSelectionRef.current = automaticSelectionKey;
+        setDraftTime(selected);
+        if (Platform.OS === 'android') {
+          setTime(selected);
+        }
       }
-    }
-    if (Platform.OS === 'android') {
-      setTimePickerOpen(false);
-    }
-  }, []);
+      if (Platform.OS === 'android') {
+        setTimePickerOpen(false);
+      }
+    },
+    [automaticSelectionKey]
+  );
 
-  const chooseDate = useCallback((event: DateTimePickerEvent, selected?: Date) => {
-    if (event.type === 'set' && selected) {
-      const nextDay = startOfLocalDay(selected);
-      setDraftDay(nextDay);
-      if (Platform.OS === 'android') {
-        setDay(nextDay);
+  const chooseDate = useCallback(
+    (event: DateTimePickerEvent, selected?: Date) => {
+      if (event.type === 'set' && selected) {
+        const nextDay = startOfLocalDay(selected);
+        automaticStartSelectionRef.current = automaticSelectionKey;
+        draftDayRef.current = nextDay;
+        setDraftDay(nextDay);
+        if (Platform.OS === 'android') {
+          setDay(nextDay);
+        }
       }
-    }
-    if (Platform.OS === 'android') {
-      setDatePickerOpen(false);
-    }
-  }, []);
+      if (Platform.OS === 'android') {
+        setDatePickerOpen(false);
+      }
+    },
+    [automaticSelectionKey]
+  );
 
   const openDatePicker = useCallback(() => {
+    draftDayRef.current = day;
     setDraftDay(day);
     setDatePickerOpen(true);
   }, [day]);
@@ -485,7 +569,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           // `goBack()` would pop whatever is on top by then.
           notifyPlanRefresh(sehajPathId, availability.slot.startsAt);
           if (mountedRef.current) {
-            navigation.goBack();
+            dismissSheet(true);
           }
           return;
         }
@@ -519,7 +603,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       isEditing,
       isRecurringEdit,
       load,
-      navigation,
+      dismissSheet,
       recurrenceChanged,
       recurrenceRule,
       sehajPathId,
@@ -556,52 +640,56 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 4,
-        onPanResponderTerminationRequest: () => false,
+        onStartShouldSetPanResponderCapture: () => true,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onMoveShouldSetPanResponderCapture: (_, gesture) =>
+          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
         onPanResponderGrant: () => {
-          sheetStartHeight.current = sheetHeightRef.current;
+          sheetAnimationRef.current?.stop();
         },
         onPanResponderMove: (_, gesture) => {
-          const nextHeight = Math.max(
-            windowHeight * 0.45,
-            Math.min(sheetStartHeight.current - gesture.dy, windowHeight * 0.92)
-          );
-          sheetHeightRef.current = nextHeight;
-          setSheetHeight(nextHeight);
+          const distance = Math.max(0, gesture.dy);
+          sheetTranslateY.setValue(distance);
+          backdropOpacity.setValue(Math.max(0, 1 - distance / Math.max(1, windowHeight * 0.55)));
         },
         onPanResponderRelease: (_, gesture) => {
-          // Not while a booking is in flight: leaving would abandon a request
-          // whose result the person has not seen. The sheet settles back instead.
-          if (gesture.dy > 180 && !bookingRef.current) {
-            navigation.goBack();
+          const shouldDismiss = gesture.dy > windowHeight * 0.18 || gesture.vy > 0.8;
+          if (shouldDismiss && !bookingRef.current) {
+            dismissSheet();
             return;
           }
-          const nextHeight = Math.max(
-            windowHeight * 0.45,
-            Math.min(sheetHeightRef.current, windowHeight * 0.92)
-          );
-          sheetHeightRef.current = nextHeight;
-          setSheetHeight(nextHeight);
+          animateSheetToRest();
         },
+        onPanResponderTerminate: animateSheetToRest,
       }),
-    [navigation, windowHeight]
+    [animateSheetToRest, backdropOpacity, dismissSheet, sheetTranslateY, windowHeight]
   );
 
   return (
     <View style={styles.overlay}>
-      <ModalBackdrop />
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.backdropFill, { opacity: backdropOpacity }]}
+      >
+        <ModalBackdrop />
+      </Animated.View>
       <Pressable
         style={styles.backdrop}
         onPress={() => {
           // Leaving mid-booking would abandon a request whose result the
           // person has not seen yet.
           if (!booking) {
-            navigation.goBack();
+            dismissSheet();
           }
         }}
       />
-      <View
-        style={[styles.sheet, sheetHeight > 0 && { height: sheetHeight }]}
+      <Animated.View
+        style={[
+          styles.sheet,
+          sheetHeight > 0 && { height: sheetHeight },
+          { transform: [{ translateY: sheetTranslateY }] },
+        ]}
         onLayout={({ nativeEvent }) => {
           if (sheetHeight === 0) {
             sheetHeightRef.current = nativeEvent.layout.height;
@@ -666,7 +754,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
-                        setDay(draftDay);
+                        setDay(draftDayRef.current);
                         setDatePickerOpen(false);
                       }}
                     >
@@ -912,7 +1000,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
         >
           <Text style={styles.bookText}>{actionLabel}</Text>
         </TouchableOpacity>
-      </View>
+      </Animated.View>
     </View>
   );
 };

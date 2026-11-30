@@ -100,6 +100,10 @@ describe('TurnsTabs', () => {
     expect(secondDay).toHaveLength(1);
     expect(firstDay[0].id).toBe(overnight.id);
     expect(secondDay[0].id).toBe(overnight.id);
+    expect(firstDay[0].continuesFromPreviousDay).toBe(false);
+    expect(firstDay[0].continuesIntoNextDay).toBe(true);
+    expect(secondDay[0].continuesFromPreviousDay).toBe(true);
+    expect(secondDay[0].continuesIntoNextDay).toBe(false);
     expect(timelineFrameFor(firstDay[0]).height).toBeCloseTo((10 / 60) * 100);
     expect(timelineFrameFor(secondDay[0]).top).toBe(0);
     expect(timelineFrameFor(secondDay[0]).height).toBeCloseTo((5 / 60) * 100);

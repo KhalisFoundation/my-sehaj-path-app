@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Share, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Modal,
+  Pressable,
+  ScrollView,
+  Share,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { ModalBackdrop } from './ModalBackdrop';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -70,6 +80,11 @@ export const InviteSheet = ({
   initialExpiryHours = 168,
 }: Props) => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const [modalVisible, setModalVisible] = useState(visible);
+  const modalVisibleRef = useRef(visible);
+  const sheetTranslateY = useRef(new Animated.Value(visible ? 0 : windowHeight)).current;
+  const backdropOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const isOnline = useAppSelector((state) => state.network.isOnline);
   const isSignedIn = useAppSelector((state) => state.auth.status === 'signedIn');
   const [link, setLink] = useState<string | null>(null);
@@ -98,6 +113,54 @@ export const InviteSheet = ({
   // Start loading so opening the sheet never briefly shows the create state
   // before the active-link request has returned.
   const [loadingInvite, setLoadingInvite] = useState(true);
+
+  useEffect(() => {
+    let animation: Animated.CompositeAnimation;
+    if (visible) {
+      animation = Animated.parallel([
+        Animated.spring(sheetTranslateY, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 0,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 160,
+          useNativeDriver: true,
+        }),
+      ]);
+    } else {
+      animation = Animated.parallel([
+        Animated.timing(sheetTranslateY, {
+          toValue: windowHeight,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]);
+    }
+
+    if (visible) {
+      sheetTranslateY.setValue(windowHeight);
+      backdropOpacity.setValue(0);
+      modalVisibleRef.current = true;
+      setModalVisible(true);
+      requestAnimationFrame(() => animation.start());
+    } else if (modalVisibleRef.current) {
+      animation.start(({ finished }) => {
+        if (finished) {
+          modalVisibleRef.current = false;
+          setModalVisible(false);
+        }
+      });
+    }
+
+    return () => animation.stop();
+  }, [backdropOpacity, sheetTranslateY, visible, windowHeight]);
 
   // Reset the visible state before the first frame of a newly opened sheet.
   // A normal effect runs after that frame, which briefly exposed the previous
@@ -406,156 +469,175 @@ export const InviteSheet = ({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      {/* Tapping the dimmed area closes, which is what a sheet is expected to do. */}
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close">
-        <ModalBackdrop />
-      </Pressable>
-      <View style={[styles.sheet, { paddingBottom: 34 + insets.bottom }]}>
-        <View style={styles.grabber} />
-        <Text style={styles.title}>{Constants.INVITE_MEMBER_TITLE}</Text>
-        <Text style={styles.inviteDescription}>{Constants.INVITE_LINK_DIRECT_JOIN_HINT}</Text>
+    <Modal visible={modalVisible} transparent animationType="none" onRequestClose={onClose}>
+      <View style={styles.modalRoot}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.backdropFill, { opacity: backdropOpacity }]}
+        >
+          <ModalBackdrop />
+        </Animated.View>
+        {/* Tapping the dimmed area closes, which is what a sheet is expected to do. */}
+        <Pressable style={styles.inviteBackdrop} onPress={onClose} accessibilityLabel="Close" />
+        <Animated.View
+          style={[styles.inviteSheet, { transform: [{ translateY: sheetTranslateY }] }]}
+        >
+          <View style={styles.grabberHitArea}>
+            <View style={styles.grabber} />
+          </View>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={[styles.content, { paddingBottom: 34 + insets.bottom }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.title}>{Constants.INVITE_MEMBER_TITLE}</Text>
+            <Text style={styles.inviteDescription}>{Constants.INVITE_LINK_DIRECT_JOIN_HINT}</Text>
 
-        {signInRequired ? (
-          <View style={styles.loadingState}>
-            <Text style={styles.sectionLabel}>{Constants.INVITE_LOGIN_TITLE}</Text>
-            <Text style={styles.hint}>{Constants.INVITE_LOGIN_REQUIRED}</Text>
-            {signInError ? <Text style={styles.problem}>{signInError}</Text> : null}
-            {onSignIn ? (
-              <TouchableOpacity
-                style={[styles.share, signInBusy && styles.disabled]}
-                onPress={() => {
-                  handleSignIn().catch(() => undefined);
-                }}
-                disabled={signInBusy}
-                accessibilityRole="button"
-                accessibilityLabel={Constants.LOGIN}
-              >
-                {signInBusy ? (
-                  <View style={styles.busyLabel}>
-                    <ActivityIndicator color="white" />
-                    <Text style={styles.shareText}>{Constants.LOGGING_IN}</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.shareText}>{Constants.LOGIN}</Text>
-                )}
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ) : displayedProblem !== null ? (
-          <View style={styles.loadingState}>
-            <Text style={styles.problem}>{displayedProblem}</Text>
-            {inviteLoadFailed && (
-              <TouchableOpacity
-                style={styles.retry}
-                onPress={retryInviteLoad}
-                accessibilityRole="button"
-                accessibilityLabel={Constants.RETRY}
-              >
-                <Text style={styles.shareText}>{Constants.RETRY}</Text>
-              </TouchableOpacity>
-            )}
-            {createFailed && (
-              <TouchableOpacity
-                style={styles.retry}
-                onPress={retryCreate}
-                accessibilityRole="button"
-                accessibilityLabel={Constants.RETRY}
-              >
-                <Text style={styles.shareText}>{Constants.RETRY}</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : loadingInvite || autoCreatePending || autoCreating || creating ? (
-          <View style={styles.loadingState}>
-            <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
-            <Text style={styles.loadingText}>
-              {autoCreating || creating ? Constants.CREATING : Constants.LOADING_INVITE_LINK}
-            </Text>
-          </View>
-        ) : link === null ? (
-          <>
-            {linkExpired && <Text style={styles.hint}>{Constants.INVITE_LINK_EXPIRED}</Text>}
-            {newestActiveInvite !== null ? (
-              <View style={styles.activeInvites}>
-                <Text style={styles.sectionLabel}>{Constants.EXISTING_ACTIVE_LINK}</Text>
-                <Text style={styles.expiryText}>{formatExpiry(newestActiveInvite.expiresAt)}</Text>
-                <Text style={styles.hint}>{Constants.ACTIVE_INVITE_LINK_UNAVAILABLE}</Text>
+            {signInRequired ? (
+              <View style={styles.loadingState}>
+                <Text style={styles.sectionLabel}>{Constants.INVITE_LOGIN_TITLE}</Text>
+                <Text style={styles.hint}>{Constants.INVITE_LOGIN_REQUIRED}</Text>
+                {signInError ? <Text style={styles.problem}>{signInError}</Text> : null}
+                {onSignIn ? (
+                  <TouchableOpacity
+                    style={[styles.share, signInBusy && styles.disabled]}
+                    onPress={() => {
+                      handleSignIn().catch(() => undefined);
+                    }}
+                    disabled={signInBusy}
+                    accessibilityRole="button"
+                    accessibilityLabel={Constants.LOGIN}
+                  >
+                    {signInBusy ? (
+                      <View style={styles.busyLabel}>
+                        <ActivityIndicator color="white" />
+                        <Text style={styles.shareText}>{Constants.LOGGING_IN}</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.shareText}>{Constants.LOGIN}</Text>
+                    )}
+                  </TouchableOpacity>
+                ) : null}
               </View>
-            ) : null}
-            <Text style={styles.sectionLabel}>
-              {newestActiveInvite === null ? Constants.CREATE_A_LINK : Constants.LINK_EXPIRY}
-            </Text>
-            <View style={styles.expiryOptions}>
-              {EXPIRY_OPTIONS.map((option) => (
+            ) : displayedProblem !== null ? (
+              <View style={styles.loadingState}>
+                <Text style={styles.problem}>{displayedProblem}</Text>
+                {inviteLoadFailed && (
+                  <TouchableOpacity
+                    style={styles.retry}
+                    onPress={retryInviteLoad}
+                    accessibilityRole="button"
+                    accessibilityLabel={Constants.RETRY}
+                  >
+                    <Text style={styles.shareText}>{Constants.RETRY}</Text>
+                  </TouchableOpacity>
+                )}
+                {createFailed && (
+                  <TouchableOpacity
+                    style={styles.retry}
+                    onPress={retryCreate}
+                    accessibilityRole="button"
+                    accessibilityLabel={Constants.RETRY}
+                  >
+                    <Text style={styles.shareText}>{Constants.RETRY}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            ) : loadingInvite || autoCreatePending || autoCreating || creating ? (
+              <View style={styles.loadingState}>
+                <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
+                <Text style={styles.loadingText}>
+                  {autoCreating || creating ? Constants.CREATING : Constants.LOADING_INVITE_LINK}
+                </Text>
+              </View>
+            ) : link === null ? (
+              <>
+                {linkExpired && <Text style={styles.hint}>{Constants.INVITE_LINK_EXPIRED}</Text>}
+                {newestActiveInvite !== null ? (
+                  <View style={styles.activeInvites}>
+                    <Text style={styles.sectionLabel}>{Constants.EXISTING_ACTIVE_LINK}</Text>
+                    <Text style={styles.expiryText}>
+                      {formatExpiry(newestActiveInvite.expiresAt)}
+                    </Text>
+                    <Text style={styles.hint}>{Constants.ACTIVE_INVITE_LINK_UNAVAILABLE}</Text>
+                  </View>
+                ) : null}
+                <Text style={styles.sectionLabel}>
+                  {newestActiveInvite === null ? Constants.CREATE_A_LINK : Constants.LINK_EXPIRY}
+                </Text>
+                <View style={styles.expiryOptions}>
+                  {EXPIRY_OPTIONS.map((option) => (
+                    <TouchableOpacity
+                      key={option.label}
+                      style={[
+                        styles.expiryOption,
+                        expiryHours === option.hours && styles.expirySelected,
+                      ]}
+                      onPress={() => setExpiryHours(option.hours)}
+                      accessibilityRole="button"
+                    >
+                      <Text
+                        style={[
+                          styles.expiryOptionText,
+                          expiryHours === option.hours && styles.expirySelectedText,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.createLinkMessage}>{Constants.CREATE_LINK_HINT}</Text>
                 <TouchableOpacity
-                  key={option.label}
-                  style={[
-                    styles.expiryOption,
-                    expiryHours === option.hours && styles.expirySelected,
-                  ]}
-                  onPress={() => setExpiryHours(option.hours)}
+                  style={styles.share}
+                  onPress={() => createNewLink()}
                   accessibilityRole="button"
                 >
-                  <Text
-                    style={[
-                      styles.expiryOptionText,
-                      expiryHours === option.hours && styles.expirySelectedText,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
+                  <Text style={styles.shareText}>{Constants.CREATE_LINK}</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={styles.createLinkMessage}>{Constants.CREATE_LINK_HINT}</Text>
-            <TouchableOpacity
-              style={styles.share}
-              onPress={() => createNewLink()}
-              accessibilityRole="button"
-            >
-              <Text style={styles.shareText}>{Constants.CREATE_LINK}</Text>
-            </TouchableOpacity>
-          </>
-        ) : (
-          <>
-            <View style={styles.linkRow}>
-              <Text style={styles.link} numberOfLines={1}>
-                {link}
-              </Text>
-              <TouchableOpacity
-                style={styles.copy}
-                onPress={copy}
-                accessibilityRole="button"
-                accessibilityLabel={Constants.COPY_LINK}
-              >
-                <Text style={styles.copyText}>
-                  {copied ? Constants.COPIED : Constants.COPY_LINK}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.expiryText}>{formatExpiry(linkExpiry)}</Text>
-
-            <TouchableOpacity
-              style={[styles.share, sharing && styles.disabled]}
-              onPress={share}
-              disabled={sharing}
-              accessibilityRole="button"
-              accessibilityLabel={Constants.SHARING_OPTIONS}
-              accessibilityState={{ disabled: sharing }}
-            >
-              {sharing ? (
-                <View style={styles.busyLabel}>
-                  <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
-                  <Text style={styles.shareText}>Sharing…</Text>
+              </>
+            ) : (
+              <>
+                <View style={styles.linkRow}>
+                  <Text style={styles.link} numberOfLines={1}>
+                    {link}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.copy}
+                    onPress={copy}
+                    accessibilityRole="button"
+                    accessibilityLabel={Constants.COPY_LINK}
+                  >
+                    <Text style={styles.copyText}>
+                      {copied ? Constants.COPIED : Constants.COPY_LINK}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-              ) : (
-                <Text style={styles.shareText}>{Constants.SHARING_OPTIONS}</Text>
-              )}
-            </TouchableOpacity>
-          </>
-        )}
+
+                <Text style={styles.expiryText}>{formatExpiry(linkExpiry)}</Text>
+
+                <TouchableOpacity
+                  style={[styles.share, sharing && styles.disabled]}
+                  onPress={share}
+                  disabled={sharing}
+                  accessibilityRole="button"
+                  accessibilityLabel={Constants.SHARING_OPTIONS}
+                  accessibilityState={{ disabled: sharing }}
+                >
+                  {sharing ? (
+                    <View style={styles.busyLabel}>
+                      <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
+                      <Text style={styles.shareText}>Sharing…</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.shareText}>{Constants.SHARING_OPTIONS}</Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            )}
+          </ScrollView>
+        </Animated.View>
       </View>
     </Modal>
   );

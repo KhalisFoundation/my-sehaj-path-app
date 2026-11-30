@@ -460,10 +460,9 @@ const App = () => {
                 component={ChooseSlot}
                 options={{
                   presentation: 'transparentModal',
-                  animation: 'slide_from_bottom',
-                  // The sheet's Pressable supplies the translucent navy scrim.
-                  // Native stack's default white content surface would sit
-                  // behind that scrim and hide the underlying schedule.
+                  // ChooseSlot animates its sheet independently. A native
+                  // vertical transition would also move the blurred backdrop.
+                  animation: 'fade',
                   contentStyle: { backgroundColor: 'transparent' },
                 }}
               />

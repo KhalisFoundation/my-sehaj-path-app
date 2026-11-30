@@ -135,10 +135,6 @@ export const PathOptionsMenu = ({
 
       <Modal visible={view !== 'closed'} transparent animationType="fade" onRequestClose={close}>
         {view === 'menu' ? (
-          // Deliberately undimmed: the menu is a light touch on a screen the
-          // user is still looking at. Only the destructive confirmation below
-          // dims, because that one wants their full attention. The backdrop is
-          // invisible but still full-screen, so a tap anywhere closes the menu.
           <View style={styles.menuOverlay}>
             <Pressable
               style={styles.menuBackdrop}

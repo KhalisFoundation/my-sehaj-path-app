@@ -66,7 +66,6 @@ const logoutOverlayStyles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(13, 35, 70, 0.72)',
   },
   text: {
     marginTop: 14,
@@ -533,6 +532,7 @@ const DrawerMenuComponent = ({
           </View>
           {isLoggingOut ? (
             <View style={logoutOverlayStyles.overlay}>
+              <ModalBackdrop />
               <ActivityIndicator size="large" color="#FFFFFF" />
               <Text style={logoutOverlayStyles.text}>{Constants.LOGGING_OUT}</Text>
             </View>

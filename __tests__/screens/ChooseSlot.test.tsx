@@ -195,7 +195,7 @@ describe('ChooseSlot when it leaves while a request is in flight', () => {
       finish({ ok: true, data: {} });
     });
     // The request finished while the sheet was open, so it closes itself, once.
-    expect(goBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
   });
 
   it('still closes on a tap on the dimmed area when nothing is in flight', async () => {
@@ -204,7 +204,7 @@ describe('ChooseSlot when it leaves while a request is in flight', () => {
 
     tapDimmedArea(view);
 
-    expect(goBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -284,6 +284,7 @@ describe('ChooseSlot', () => {
     expect(await findByText('15 mins')).toBeTruthy();
     expect(await findByText('120 mins')).toBeTruthy();
     await waitFor(() => expect(queryByTestId('turn-plan-loading')).toBeNull());
+    expect(loadPlanMock).toHaveBeenCalledTimes(1);
   });
 
   it('books the exact time selected by the user', async () => {
@@ -298,7 +299,7 @@ describe('ChooseSlot', () => {
     expect((startsAt as Date).getHours()).toBe(7);
     expect((startsAt as Date).getMinutes()).toBe(7);
     expect((endsAt as Date).getTime() - (startsAt as Date).getTime()).toBe(15 * 60 * 1000);
-    expect(goBack).toHaveBeenCalled();
+    await waitFor(() => expect(goBack).toHaveBeenCalled());
   });
 
   it('sends an unbounded daily recurrence when the reader selects repeat', async () => {

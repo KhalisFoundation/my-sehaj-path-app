@@ -187,7 +187,11 @@ const slotTimeLabel = (slot: SehajPathSlot): string =>
  * makes an 11:50 PM–12:05 AM booking visible on both days without creating a
  * second booking or changing the API contract.
  */
-type VisibleSlot = SehajPathSlot & { sourceSlot: SehajPathSlot };
+type VisibleSlot = SehajPathSlot & {
+  sourceSlot: SehajPathSlot;
+  continuesFromPreviousDay: boolean;
+  continuesIntoNextDay: boolean;
+};
 
 export const visibleSlotsForDay = (slots: SehajPathSlot[], day: Date): VisibleSlot[] => {
   const dayStart = startOfLocalDay(day);
@@ -208,6 +212,8 @@ export const visibleSlotsForDay = (slots: SehajPathSlot[], day: Date): VisibleSl
         startsAt: asLocalDateTime(visibleStart).toISOString(),
         endsAt: asLocalDateTime(visibleEnd).toISOString(),
         sourceSlot: slot,
+        continuesFromPreviousDay: isAfter(dayStart, slot.startsAt),
+        continuesIntoNextDay: isAfter(slot.endsAt, dayEnd),
       };
     })
     .filter((slot) => asLocalDateTime(slot.endsAt).isAfter(asLocalDateTime(slot.startsAt)))
@@ -720,6 +726,8 @@ export const TurnsTab = ({
                       laneFrameFor(lane),
                       compact && styles.compactSlot,
                       slot.status === 'ACTIVE' && styles.liveSlot,
+                      slot.continuesFromPreviousDay && styles.slotContinuesFromPreviousDay,
+                      slot.continuesIntoNextDay && styles.slotContinuesIntoNextDay,
                       styles.slotOnTimeline,
                     ]}
                     accessibilityRole={followable || takeable ? 'button' : undefined}

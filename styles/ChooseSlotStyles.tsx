@@ -7,6 +7,9 @@ export const ChooseSlotStyles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  backdropFill: {
+    ...StyleSheet.absoluteFill,
+  },
   backdrop: {
     ...StyleSheet.absoluteFill,
   },

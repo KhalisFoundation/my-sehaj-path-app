@@ -3,6 +3,36 @@ import font from '@utils/font';
 import { UIConstants } from '@constants/UIConstants';
 
 export const InviteSheetStyles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdropFill: {
+    ...StyleSheet.absoluteFill,
+  },
+  inviteBackdrop: {
+    ...StyleSheet.absoluteFill,
+  },
+  inviteSheet: {
+    maxHeight: '85%',
+    backgroundColor: UIConstants.SURFACE_BACKGROUND,
+    borderTopLeftRadius: UIConstants.BORDER_RADIUS * 2,
+    borderTopRightRadius: UIConstants.BORDER_RADIUS * 2,
+  },
+  grabberHitArea: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    paddingVertical: UIConstants.RHYTHM / 2,
+  },
+  scroll: {
+    flexShrink: 1,
+  },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: UIConstants.PADDING + UIConstants.DIVIDER_HEIGHT * 4,
+    paddingTop: UIConstants.RHYTHM,
+    gap: UIConstants.RHYTHM,
+  },
   backdrop: {
     flex: 1,
   },
@@ -15,16 +45,16 @@ export const InviteSheetStyles = StyleSheet.create({
     gap: 14,
   },
   grabber: {
-    width: 42,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#C9D3E4',
+    width: UIConstants.RHYTHM * 4,
+    height: UIConstants.DIVIDER_HEIGHT * 5,
+    borderRadius: UIConstants.BORDER_RADIUS,
+    backgroundColor: UIConstants.MUTED_TEXT_COLOR,
     alignSelf: 'center',
-    marginBottom: 4,
+    opacity: 0.6,
   },
   title: {
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
-    fontSize: 18,
+    fontSize: UIConstants.SUBTITLE_FONT_SIZE,
     color: UIConstants.PRIMARY_COLOR,
     textAlign: 'center',
   },
