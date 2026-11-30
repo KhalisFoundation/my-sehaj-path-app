@@ -184,6 +184,14 @@ export const TurnsTabStyles = StyleSheet.create({
   liveSlot: {
     backgroundColor: UIConstants.SUBTLE_SURFACE_BACKGROUND_V2,
   },
+  slotContinuesFromPreviousDay: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
+  slotContinuesIntoNextDay: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
   slotAvatar: {
     width: UIConstants.PADDING * 4,
     height: UIConstants.PADDING * 4,
