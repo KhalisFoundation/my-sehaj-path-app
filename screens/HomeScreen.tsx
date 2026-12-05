@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -68,9 +68,19 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
   const paths = useAppSelector(selectVisiblePaths);
   const syncMeta = useAppSelector((state) => state.sync.meta);
   const memberMetadata = useAppSelector((state) => state.memberMetadata.byPathId);
-  const completedCardWidth = completedCardDimensionsFor(
-    useAppSelector((state) => fontSizeIndexOf(state.settings.fontSize))
-  ).width;
+  const fontSizeIndex = useAppSelector((state) => fontSizeIndexOf(state.settings.fontSize));
+  const completedCardWidth = completedCardDimensionsFor(fontSizeIndex).width;
+  const previousFontSizeIndex = useRef(fontSizeIndex);
+
+  useEffect(() => {
+    if (previousFontSizeIndex.current === fontSizeIndex) {
+      return;
+    }
+
+    previousFontSizeIndex.current = fontSizeIndex;
+    scrollOffsetY.current = 0;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [fontSizeIndex]);
   const { handleDrawerNavigate } = useDrawerNavigation();
   const pathDeleted = route.params?.pathDeleted === true;
   const pathMembershipEnded = route.params?.pathMembershipEnded === true;
@@ -240,6 +250,7 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
         </TouchableOpacity>
         <ScrollView
           ref={scrollRef}
+          style={HomeScreenStyles.scrollView}
           onScroll={(event) => {
             scrollOffsetY.current = event.nativeEvent.contentOffset.y;
           }}
@@ -250,7 +261,7 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
           onContentSizeChange={handleContentSizeChange}
           contentContainerStyle={HomeScreenStyles.scrollContainer}
           alwaysBounceVertical={true}
-          overScrollMode="always"
+          overScrollMode="auto"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

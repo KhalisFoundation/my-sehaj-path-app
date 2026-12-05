@@ -25,7 +25,6 @@ import {
   Calender,
   MembersRow,
   InviteSheet,
-  SuggestedMembersSheet,
   TurnsTab,
   LoginRequiredDialog,
 } from '@components';
@@ -175,7 +174,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   const [membersError, setMembersError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteAutoCreate, setInviteAutoCreate] = useState(false);
-  const [suggestedMembersOpen, setSuggestedMembersOpen] = useState(false);
   const [inviteStatus, setInviteStatus] = useState<'unknown' | 'none' | 'active' | 'expired'>(
     'unknown'
   );
@@ -1748,8 +1746,11 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
         style={ContinueScreenStyles.backgroundImage}
       >
         <ScrollView
+          style={ContinueScreenStyles.scrollView}
           contentContainerStyle={ContinueScreenStyles.scrollContainer}
           showsVerticalScrollIndicator={false}
+          alwaysBounceVertical={true}
+          overScrollMode="auto"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -2157,11 +2158,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                 avatarUriFor={
                   invitableId ? (member) => avatarUrlFor(invitableId, member) : undefined
                 }
-                onAdd={() => {
-                  if (invitableId !== null) {
-                    setSuggestedMembersOpen(true);
-                  }
-                }}
                 onShare={handleSharePath}
                 inviteStatus={inviteStatus}
                 inviteExpiryHours={inviteExpiryHours}
@@ -2218,15 +2214,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
           onSignIn={handleSignIn}
           autoCreate={inviteAutoCreate}
           initialExpiryHours={inviteExpiryHours}
-        />
-      )}
-      {isSignedIn && invitableId !== null && (
-        <SuggestedMembersSheet
-          visible={suggestedMembersOpen}
-          sehajPathId={invitableId}
-          existingMembers={activeMembers}
-          onClose={() => setSuggestedMembersOpen(false)}
-          onAdded={loadMembers}
         />
       )}
       <LoginRequiredDialog

@@ -7,8 +7,8 @@ import { store } from '../../store';
 import * as groupApi from '../../store/groupApi';
 import type { SehajPathMember } from '@api/generated/types.gen';
 
-const onAdd = jest.fn();
 const onCreateInvite = jest.fn();
+const onShare = jest.fn();
 
 const member = (over: Partial<SehajPathMember> = {}) =>
   ({
@@ -29,9 +29,9 @@ const renderRow = (
       <MembersRow
         members={members}
         avatarUriFor={avatarUriFor}
-        onAdd={onAdd}
         inviteStatus="none"
         onCreateInvite={onCreateInvite}
+        onShare={onShare}
         canManageMembers
       />
     </Provider>

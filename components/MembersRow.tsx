@@ -23,8 +23,7 @@ interface Props {
    * requested with `avatarHeaders()`; the URL alone is not enough.
    */
   avatarUriFor?: (member: SehajPathMember) => string | null;
-  onAdd: () => void;
-  onShare?: () => void;
+  onShare: () => void;
   inviteStatus?: 'unknown' | 'none' | 'active' | 'expired';
   inviteExpiryHours?: number | null;
   onInviteExpiryChange?: (hours: number | null) => void;
@@ -50,7 +49,6 @@ interface Props {
 export const MembersRow = ({
   members,
   avatarUriFor,
-  onAdd,
   onShare,
   inviteStatus = 'unknown',
   inviteExpiryHours = 168,
@@ -165,15 +163,6 @@ export const MembersRow = ({
       <View style={styles.memberActions}>
         {canManageMembers && showActions && (
           <>
-            {Constants.ENABLE_IN_APP_MEMBER_ADD && (
-              <TouchableOpacity
-                onPress={onAdd}
-                style={styles.primaryAction}
-                accessibilityRole="button"
-              >
-                <Text style={styles.primaryActionText}>Add members</Text>
-              </TouchableOpacity>
-            )}
             {inviteStatus === 'unknown' ? (
               <View style={styles.inviteLoading} accessibilityLabel="Loading invite status">
                 <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
@@ -219,7 +208,7 @@ export const MembersRow = ({
                     if (onCreateInvite) {
                       onCreateInvite(inviteStatus === 'none');
                     } else {
-                      (onShare ?? onAdd)();
+                      onShare();
                     }
                   }}
                   style={styles.secondaryAction}
@@ -230,7 +219,7 @@ export const MembersRow = ({
               </View>
             ) : (
               <TouchableOpacity
-                onPress={onShare ?? onAdd}
+                onPress={onShare}
                 style={styles.secondaryAction}
                 accessibilityRole="button"
               >
