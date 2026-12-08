@@ -10,15 +10,17 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { displayReadingAng, showErrorAlert, convertNumberToFormat, recordError } from '@utils';
 import { getAngContent } from '../db';
 import { PathScreenStyles, SafeAreaStyle } from '@styles';
 import {
   DateData,
+  isBackAction,
   PathData,
   useInternet,
+  useJumpedAngBackGuard,
   useNavigation,
   usePathNavigation,
   useScrollToSavedPath,
@@ -939,7 +941,9 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       // not ask a second save question while leaving the reader for Home.
       skipLeavePersist.current = true;
       setIsAngNavigation(false);
-      navigation.popTo(Routes.Home);
+      // After the flag change has rendered, as in the discard branch of
+      // `usePathNavigation`; the guard lets `popTo` through either way.
+      setTimeout(() => navigation.popTo(Routes.Home), 0);
     },
     onScroll: debouncedScrollSave,
     onTakeoverSave: saveTakeoverPankti,
@@ -954,13 +958,10 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
     onError: showErrorAlert,
   });
 
-  // Native-stack dismissals (the iOS swipe-back gesture and header back
-  // button) cannot reliably be stopped by a plain `beforeRemove` listener.
-  // Register this while a jumped ang is on screen so those exits use the same
-  // save/discard decision as Android hardware back.
-  usePreventRemove(isAngNavigation, () => {
-    requestExit();
-  });
+  // While a jumped ang is on screen, a back (iOS swipe, header back) asks the
+  // same save/discard question as Android hardware back. The app's own exits
+  // pass through; see `useJumpedAngBackGuard`.
+  useJumpedAngBackGuard({ isAngNavigation, requestExit, navigation });
 
   const handlePathDrawerNavigate = useCallback(
     (targetRoute: string, targetPathId?: number) => {
@@ -1260,11 +1261,12 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
   //
   // App backgrounding is covered separately by the AppState listener below.
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', () => {
-      // `usePreventRemove` above has blocked a native gesture while the alert
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      // `useJumpedAngBackGuard` has blocked this back while the save question
       // is open. Do not checkpoint the unsaved ang merely because its blocked
-      // removal event was observed here.
-      if (isAngNavigation) {
+      // removal event was observed here. Any other removal is a real exit: the
+      // guard lets it through, and re-dispatching it does not fire this again.
+      if (isAngNavigation && isBackAction(event.data.action)) {
         return;
       }
       if (leaveCheckpointDone.current) {

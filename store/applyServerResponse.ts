@@ -7,6 +7,7 @@ import {
 import { clearCurrentToken } from '../auth/tokenUtils';
 import type { AngsFormat, DateData, FontSizeData, PathData, VishraamsSource } from '../types';
 import { recordError } from '../utils/crashlytics';
+import { isPathCompleted } from '../utils/isPathCompleted';
 import { removePathAndSyncState, type AppStore, type RootState } from './index';
 import { getQuarantinedPathIds } from './persistence';
 import { setSignedOut } from './slices/authSlice';
@@ -506,7 +507,9 @@ export const ensureAccessiblePath = async (
         saveData: { angNumber: row.angNumber, verseId: row.verseId },
         completionDate:
           completionDateFromAccessible(row.completionDate) ??
-          (row.progress >= 100
+          // Progress is 100 on every verse of the last ang; only the last
+          // verse is a completed path.
+          (isPathCompleted(row.angNumber, row.verseId)
             ? current.paths.paths.find((path) => path.pathId === localId)?.completionDate ?? ''
             : ''),
       },
@@ -559,7 +562,10 @@ export const applyServerPath = (store: AppStore, sp: SehajPath, sent?: SentOp): 
   // Older API deployments can report a completed checkpoint without its
   // completion date. Do not let that partial response erase the date this
   // device just saved; a later canonical completion date still replaces it.
-  if (sp.completionDate == null && sp.progress >= 100) {
+  // Checked on the position, not `progress`: progress is 100 on every verse of
+  // the last ang, so a path moved back to its first verse would keep the date
+  // and send it back to the server.
+  if (sp.completionDate == null && isPathCompleted(sp.angNumber, sp.verseId)) {
     const localCompletionDate = store
       .getState()
       .paths.paths.find((path) => path.pathId === pathId)?.completionDate;
