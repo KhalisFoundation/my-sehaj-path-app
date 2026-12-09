@@ -40,6 +40,8 @@ export const JoinPath = ({ route, navigation }: Props) => {
   const authStatus = useAppSelector((state) => state.auth.status);
   const signingIn = useAppSelector((state) => state.auth.signingIn);
   const authEmail = useAppSelector((state) => state.auth.email);
+  // Watched so the invite loads again once an account switch has finished.
+  const syncAccount = useAppSelector((state) => state.sync.account);
 
   const goHome = useCallback(() => {
     navigation.reset({ index: 0, routes: [{ name: Routes.Home }] });
@@ -90,7 +92,21 @@ export const JoinPath = ({ route, navigation }: Props) => {
     // the invite, otherwise B's group response could be written into A's local
     // dataset. This is deliberately silent: the invite already established the
     // account context, and local progress is never merged into the group.
-    if (authStatus === 'signedIn' && authEmail && store.getState().sync.account !== authEmail) {
+    // A device still holding ANOTHER account's data (A → B) is the app-wide
+    // switch flow's to handle: it switches by itself when A is backed up,
+    // asks only when A has unsent work, and keeps A's copy on the device.
+    // Syncing here instead failed with a generic error when A had unsent
+    // work, and otherwise cleared A's data without keeping that copy. Wait for
+    // the switch; this runs again once the account changes.
+    if (
+      authStatus === 'signedIn' &&
+      authEmail &&
+      syncAccount !== null &&
+      syncAccount !== authEmail
+    ) {
+      return;
+    }
+    if (authStatus === 'signedIn' && authEmail && syncAccount !== authEmail) {
       const synced = await runConfirmedAccountSync(store, authEmail);
       if (!synced) {
         setStage({
@@ -136,7 +152,7 @@ export const JoinPath = ({ route, navigation }: Props) => {
       pathName: preview.data.name,
       memberCount: preview.data.memberCount,
     });
-  }, [authEmail, authStatus, signingIn, token]);
+  }, [authEmail, authStatus, signingIn, syncAccount, token]);
 
   useEffect(() => {
     load().catch(() => undefined);
