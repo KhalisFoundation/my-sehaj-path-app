@@ -477,6 +477,10 @@ export const ensureAccessiblePath = async (
     return allocated ? Number(allocated[0]) : null;
   }
 
+  // Read before `setPathShared`, which drops queued work for a shared path.
+  const hadUnsentWork =
+    current.sync.pathOps[localId] !== undefined || current.sync.scrollDirty[localId] != null;
+
   // An owner can open their own invite after signing back in.  That does not
   // make a personal path a group path; only an additional active member does.
   store.dispatch(
@@ -498,6 +502,17 @@ export const ensureAccessiblePath = async (
     })
   );
   updateMemberMetadata(store, localId, row);
+  // The body is only this function's to write for a shared path. A personal
+  // path the account owns is in the V2 list too, so Continue's focus refresh
+  // reaches it, but this write is not guarded against local work the outbox
+  // has not pushed yet: finishing a reading and reopening the card before the
+  // push landed replaced today's read day (and the position) with the server's
+  // older copy, and the push then sent that back. The full refresh owns
+  // personal paths through the timestamp-guarded `applyServerPath`.
+  const isPersonalOwnerRow = typeof row.pathId === 'string' && row.memberCount <= 1;
+  if (isPersonalOwnerRow || hadUnsentWork) {
+    return localId;
+  }
   store.dispatch(
     applyServerPathData({
       pathId: localId,
@@ -1110,7 +1125,9 @@ const performRefreshPathsFromServer = async (
                   saveData: { angNumber: row.angNumber, verseId: row.verseId },
                   completionDate:
                     completionDateFromAccessible(row.completionDate) ??
-                    (row.progress >= 100 ? joinedPath?.completionDate ?? '' : ''),
+                    (isPathCompleted(row.angNumber, row.verseId)
+                      ? joinedPath?.completionDate ?? ''
+                      : ''),
                 },
                 datePatch: {
                   scrollPosition: scrollPositionFromAccessible(row.scrollPosition),
@@ -1174,7 +1191,7 @@ const performRefreshPathsFromServer = async (
                 // fallbacks only while older API deployments roll out.
                 completionDate:
                   completionDateFromAccessible(row.completionDate) ??
-                  (row.progress >= 100
+                  (isPathCompleted(row.angNumber, row.verseId)
                     ? ownerCompletionDate ?? sharedPath?.completionDate ?? ''
                     : ''),
               },

@@ -786,6 +786,118 @@ describe('refreshPathsFromServer', () => {
     expect(store.getState().sync.meta[1]?.shared).not.toBe(true);
   });
 
+  const ownerRow = (uuid: string, over: Record<string, unknown> = {}) => ({
+    id: 'internal-1',
+    pathId: uuid,
+    name: 'Path #1',
+    angNumber: 50,
+    verseId: 200,
+    progress: 3.5,
+    scrollPosition: 10,
+    readDates: [] as string[],
+    startDate: Date.UTC(2026, 0, 1),
+    sharing: 'PERSONAL',
+    relationship: 'OWNER',
+    stateVersion: 1,
+    memberCount: 1,
+    ...over,
+  });
+
+  it("leaves a personal path's body to the full refresh, so an unsent read day is kept", async () => {
+    // Continue refreshes every path with a group id, and V2 gives every owned
+    // path one. This write is not guarded against unsent local work: reopening
+    // the card before the push landed replaced today's read day with the
+    // server's older list.
+    const store = signedInStore();
+    const uuid = addSyncedPath(store, 1);
+    store.dispatch(
+      applyServerPathData({
+        pathId: 1,
+        pathPatch: { saveData: { angNumber: 60, verseId: 300 } },
+        datePatch: { dates: [{ date: '9-December-2026' }] },
+      })
+    );
+    mockAccessible.mockResolvedValueOnce({ data: [ownerRow(uuid)] });
+
+    await ensureAccessiblePath(store, 'internal-1', 1);
+
+    expect(store.getState().paths.dates.find((d) => d.pathid === 1)?.dates).toEqual([
+      { date: '9-December-2026' },
+    ]);
+    expect(store.getState().paths.paths.find((p) => p.pathId === 1)?.saveData).toEqual({
+      angNumber: 60,
+      verseId: 300,
+    });
+  });
+
+  it('does not write over a shared path that still has unsent local work', async () => {
+    const store = signedInStore();
+    // Added but not acknowledged: its create is still waiting to be pushed.
+    store.dispatch(addPath({ path: makePath(1), date: makeDate(1) }));
+    const uuid = store.getState().sync.meta[1].serverPathId as string;
+    mockAccessible.mockResolvedValueOnce({
+      data: [ownerRow(uuid, { sharing: 'PUBLIC', memberCount: 2, angNumber: 900, verseId: 5 })],
+    });
+
+    await ensureAccessiblePath(store, 'internal-1', 1);
+
+    expect(store.getState().paths.paths.find((p) => p.pathId === 1)?.saveData).toEqual({
+      angNumber: 0,
+      verseId: 0,
+    });
+  });
+
+  it("still applies a shared path's position from the group", async () => {
+    const store = signedInStore();
+    const uuid = addSyncedPath(store, 1);
+    mockAccessible.mockResolvedValueOnce({
+      data: [ownerRow(uuid, { sharing: 'PUBLIC', memberCount: 2, angNumber: 900, verseId: 5 })],
+    });
+
+    await ensureAccessiblePath(store, 'internal-1', 1);
+
+    expect(store.getState().paths.paths.find((p) => p.pathId === 1)?.saveData).toEqual({
+      angNumber: 900,
+      verseId: 5,
+    });
+  });
+
+  it("drops a joined path's completion date when the group moved back within Ang 1430", async () => {
+    // An older API leaves completionDate out. Progress is 100 on every verse
+    // of the last ang, so it could not tell the path was no longer complete.
+    const store = signedInStore();
+    const joinedRow = (over: Record<string, unknown>) => ({
+      id: 'group-joined',
+      pathId: 'srv-joined',
+      name: 'Joined path',
+      progress: 100,
+      startDate: Date.UTC(2026, 0, 1),
+      sharing: 'PUBLIC',
+      relationship: 'MEMBER',
+      memberCount: 2,
+      ...over,
+    });
+    mockAccessible.mockResolvedValueOnce({
+      data: [joinedRow({ angNumber: 1430, verseId: 60403, stateVersion: 1 })],
+    });
+    const localId = (await ensureAccessiblePath(store, 'group-joined')) as number;
+    store.dispatch(
+      applyServerPathData({
+        pathId: localId,
+        pathPatch: { completionDate: '7-November-2026' },
+        datePatch: {},
+      })
+    );
+    mockFindAll.mockResolvedValueOnce(findAllOk([]));
+    mockAccessible.mockResolvedValueOnce({
+      data: [joinedRow({ angNumber: 1430, verseId: 60390, stateVersion: 2 })],
+    });
+
+    await refreshPathsFromServer(store);
+
+    expect(store.getState().paths.paths.find((p) => p.pathId === localId)?.completionDate).toBe('');
+  });
+
   it('keeps a link-only path personal until somebody else joins', async () => {
     const store = signedInStore();
     const uuid = addSyncedPath(store, 1);
