@@ -79,7 +79,13 @@ export const usePathNavigation = ({
             destinationLabel,
           });
         } else {
-          await persistAndNavigate(navigate);
+          // Jumped back to the saved ang: nothing to ask. Switch the back
+          // guard off before leaving, as the discard branch does, so the exit
+          // never reaches it. Leaving with the guard still on got stuck here.
+          await persistAndNavigate(() => {
+            setIsAngNavigation(false);
+            setTimeout(navigate, 0);
+          });
         }
       } else {
         await persistAndNavigate(navigate);
