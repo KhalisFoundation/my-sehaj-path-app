@@ -9,6 +9,7 @@ import {
   Linking,
   StyleSheet,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Dialog } from './Dialog';
@@ -53,6 +54,13 @@ interface DrawerMenuProps {
   pathId?: number;
   onGoToAngPress?: () => void;
   onSavePress?: () => void;
+  /**
+   * Called once the drawer is fully gone. The drawer is its own window (a
+   * native Modal), and iOS cannot present another Modal while one is still on
+   * screen or closing, so anything that opens a Modal from a drawer tap waits
+   * for this.
+   */
+  onClosed?: () => void;
 }
 
 const DRAWER_WIDTH = 280;
@@ -83,8 +91,13 @@ const DrawerMenuComponent = ({
   pathId,
   onGoToAngPress,
   onSavePress,
+  onClosed,
 }: DrawerMenuProps) => {
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  // Read from the close animation, which must not restart when the parent
+  // passes a new callback.
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
   const [isDrawerMounted, setIsDrawerMounted] = useState(isVisible);
   // The backdrop follows the panel: fully shown when it is open, gone when it
   // is closed. It used to stay at full strength until the Modal unmounted.
@@ -358,6 +371,13 @@ const DrawerMenuComponent = ({
         const navigate = pendingNavigation.current;
         pendingNavigation.current = null;
         navigate?.();
+        // After the destination, so a choice that waits for the drawer to be
+        // gone (the Finish sheet) is already registered. iOS reports the end
+        // through the Modal's `onDismiss`, after the native window has really
+        // gone; this point is still before that.
+        if (Platform.OS !== 'ios') {
+          onClosedRef.current?.();
+        }
       }
     });
     return () => closeAnimation.stop();
@@ -392,6 +412,7 @@ const DrawerMenuComponent = ({
       presentationStyle="overFullScreen"
       statusBarTranslucent
       onRequestClose={onClose}
+      onDismiss={Platform.OS === 'ios' ? onClosed : undefined}
     >
       <SafeAreaProvider>
         <View style={DrawerMenuStyles.modalRoot}>

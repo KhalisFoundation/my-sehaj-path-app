@@ -619,6 +619,42 @@ describe('refreshPathsFromServer', () => {
     expect(store.getState().paths.paths[0].completionDate).toBe('7-November-2026');
   });
 
+  it('drops the local completion date when the path moved back within the last ang', async () => {
+    // Progress is 100 on every verse of Ang 1430. Keeping the date on that
+    // signal left this device marking the path complete and sending it back.
+    const store = signedInStore();
+    const uuid = addSyncedPath(store, 1);
+    store.dispatch(
+      applyServerPathData({
+        pathId: 1,
+        pathPatch: { completionDate: '7-November-2026', progress: 100 },
+        datePatch: {},
+      })
+    );
+    mockAccessible.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'internal-1',
+          pathId: uuid,
+          name: 'Path #1',
+          angNumber: 1430,
+          verseId: 60390,
+          progress: 100,
+          completionDate: null,
+          startDate: Date.UTC(2026, 0, 1),
+          sharing: 'PERSONAL',
+          relationship: 'OWNER',
+          stateVersion: 2,
+          memberCount: 0,
+        },
+      ],
+    });
+
+    await refreshPathsFromServer(store);
+
+    expect(store.getState().paths.paths[0].completionDate).toBe('');
+  });
+
   it('clears a stale local completion marker when the canonical path is partial', async () => {
     const store = signedInStore();
     const uuid = addSyncedPath(store, 1);

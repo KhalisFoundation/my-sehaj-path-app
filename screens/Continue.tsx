@@ -368,15 +368,15 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
 
   const loadInviteStatus = useCallback(async () => {
     const requestVersion = ++inviteStatusLoadVersionRef.current;
-    if (!invitableId) {
-      setInviteStatus('none');
+    if (invitableId && !canManageInvites && !membersLoaded && membersError === null) {
+      // Whether this reader is an admin is not known until /members answers.
+      // Saying 'none' now showed "Create link" for a moment before an existing
+      // link replaced it. Keep loading; this runs again once members load.
+      setInviteStatus('unknown');
       return;
     }
-    if (!canManageInvites) {
-      // A member refresh may promote this account to admin. Keep the action in
-      // its neutral loading state until that role is known, so stale state does
-      // not flash Create link before the existing invite is fetched.
-      setInviteStatus('unknown');
+    if (!invitableId || !canManageInvites) {
+      setInviteStatus('none');
       return;
     }
     setInviteStatus((current) => (current === 'active' ? current : 'unknown'));
@@ -424,14 +424,21 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     setInviteStatus((current) =>
       storedState === 'active' ? 'active' : current === 'unknown' ? 'unknown' : current
     );
-  }, [canManageInvites, invitableId]);
+  }, [canManageInvites, invitableId, membersError, membersLoaded]);
 
+  // The latest invite check, for the focus effect below. Depending on it
+  // directly re-ran that effect (and /members) whenever the admin flag or the
+  // members-loaded state changed.
+  const loadInviteStatusRef = useRef(loadInviteStatus);
+  loadInviteStatusRef.current = loadInviteStatus;
+
+  // Invite status follows membership: it is checked again once /members says
+  // whether this reader is an admin, without asking for /members again.
   useEffect(() => {
-    loadMembers().catch(() => undefined);
     loadInviteStatus().catch(() => {
       // Keep a concrete state visible when a background refresh fails.
     });
-  }, [loadInviteStatus, loadMembers]);
+  }, [loadInviteStatus]);
 
   /**
    * Re-read on focus, not only on mount.
@@ -439,14 +446,17 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
    * Returning from the approval screen is the case that matters: the admin has
    * just changed exactly this list, and a stale copy would keep offering a
    * decision they have already made.
+   *
+   * This also runs on mount, so it is the only place /members is loaded on
+   * open; a separate mount effect asked for it a second time.
    */
   useFocusEffect(
     useCallback(() => {
       loadMembers().catch(() => undefined);
-      loadInviteStatus().catch(() => {
+      loadInviteStatusRef.current().catch(() => {
         // Keep a concrete state visible when a background refresh fails.
       });
-    }, [loadInviteStatus, loadMembers])
+    }, [loadMembers])
   );
 
   useScreenAnalytics('Continue', 'Continue');
