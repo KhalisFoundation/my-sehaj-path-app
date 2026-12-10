@@ -137,6 +137,26 @@ describe('taking a recurring turn from the calendar', () => {
     await expect(takeRecurringTurn(PATH, OCCURRENCE, [me])).rejects.toThrow(
       'The booked time expired or was cancelled.'
     );
+    // They are still reading, so nothing is started over them.
+    expect(startReadingMock).not.toHaveBeenCalled();
+  });
+
+  it('starts the turn when the other reader finished just before the takeover', async () => {
+    // The lookup saw them reading; by the takeover they had finished, so the
+    // server answers "Nobody is reading; start a new reading".
+    currentSessionMock
+      .mockResolvedValueOnce({
+        ok: true,
+        data: session({ readerMemberId: someoneElse.id }),
+      } as never)
+      .mockResolvedValueOnce(refused(404));
+    takeoverMock.mockResolvedValue(refused(409, 'Nobody is reading; start a new reading'));
+    startReadingMock.mockResolvedValue({ ok: true, data: session({ id: 'new' }) } as never);
+
+    const result = await takeRecurringTurn(PATH, OCCURRENCE, [me]);
+
+    expect(startReadingMock).toHaveBeenCalledWith(PATH, OCCURRENCE);
+    expect(result).toMatchObject({ outcome: 'READING_START', session: { id: 'new' } });
   });
 
   it('loads the members itself when the screen has not got them yet', async () => {

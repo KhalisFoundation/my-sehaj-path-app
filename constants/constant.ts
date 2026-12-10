@@ -114,6 +114,9 @@ export const Constants: Constant = {
     'Choose whether to remove only this scheduled turn or this turn and future turns.',
   DELETE_THIS_TURN: 'Delete this turn',
   DELETE_THIS_AND_FOLLOWING_TURNS: 'Delete this and following turns',
+  DELETE_FOLLOWING_TURNS_CONFIRMATION_TITLE: 'Delete this and following turns?',
+  DELETE_FOLLOWING_TURNS_CONFIRMATION_MESSAGE:
+    'This will permanently remove this turn and every turn after it in the series. This action cannot be undone.',
   UPDATE_TURN: 'Update turn',
   UPDATE_RECURRING_TURN: 'Update recurring turn',
   CONFIRM_UPDATE: 'Confirm update',

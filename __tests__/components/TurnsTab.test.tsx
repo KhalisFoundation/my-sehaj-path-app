@@ -228,6 +228,42 @@ describe('TurnsTabs', () => {
     );
   });
 
+  it('does not offer Edit or Delete once a turn left open in the menu has ended', async () => {
+    // "Take your turn" was left open until the turn ended. The menu then
+    // switched to Edit turn / Delete turn, and a missed turn could be moved
+    // into the future.
+    const now = new Date();
+    loadPlanMock.mockResolvedValue({
+      ok: true,
+      data: {
+        stateVersion: 1,
+        slots: [
+          slot({
+            isMine: true,
+            isVirtual: true,
+            isRecurring: true,
+            startsAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
+            endsAt: new Date(now.getTime() + 1_000).toISOString(),
+          }),
+        ],
+      },
+    } as never);
+    const { findAllByLabelText, findByText, queryByText } = renderTab({
+      onTakeTurn,
+      onEditSlot: jest.fn(),
+      onCancelSlot: jest.fn(),
+    });
+
+    fireEvent.press((await findAllByLabelText('Take your turn'))[0]);
+    expect(await findByText('Turn options')).toBeTruthy();
+
+    // The turn ends: move the pinned clock past it; the boundary timer fires.
+    jest.setSystemTime(now.getTime() + 5_000);
+    await waitFor(() => expect(queryByText('Turn options')).toBeNull(), { timeout: 4_000 });
+    expect(queryByText('Edit turn')).toBeNull();
+    expect(queryByText('Delete turn')).toBeNull();
+  });
+
   it('deletes this and following recurring turns through the existing endpoint', async () => {
     const onCancelSlot = jest.fn().mockResolvedValue(undefined);
     const startsAt = new Date(Date.now() + 30 * 60_000);
@@ -243,11 +279,16 @@ describe('TurnsTabs', () => {
       ok: true,
       data: { stateVersion: 1, slots: [recurringSlot] },
     } as never);
-    const { findByText } = renderTab({ onCancelSlot });
+    const { findByText, findByLabelText } = renderTab({ onCancelSlot });
 
     fireEvent(await findByText(`${formatTime(startsAt)} - ${formatTime(endsAt)}`), 'longPress');
     fireEvent.press(await findByText('Delete turn'));
     fireEvent.press(await findByText('Delete this and following turns'));
+
+    // Every following turn goes with no undo, so it asks once more first.
+    expect(await findByText('Delete this and following turns?')).toBeTruthy();
+    expect(onCancelSlot).not.toHaveBeenCalled();
+    fireEvent.press(await findByLabelText('Delete turn'));
 
     await waitFor(() =>
       expect(onCancelSlot).toHaveBeenCalledWith(recurringSlot, 'THIS_AND_FUTURE')
@@ -288,6 +329,7 @@ describe('TurnsTabs', () => {
     );
     fireEvent.press(await findByText('Delete turn'));
     fireEvent.press(await findByText('Delete this and following turns'));
+    fireEvent.press(await findByLabelText('Delete turn'));
     await waitFor(() => expect(onCancelSlot).toHaveBeenCalledTimes(1));
 
     // Then: an ordinary one-time turn. It must not inherit that choice.

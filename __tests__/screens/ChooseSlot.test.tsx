@@ -181,6 +181,24 @@ describe('ChooseSlot when it leaves while a request is in flight', () => {
     expect(goBack).not.toHaveBeenCalled();
   });
 
+  it('cannot book the same turn twice while the sheet closes after saving', async () => {
+    // "Add turn" came back during the close animation, and a second tap sent a
+    // second booking that the server refused as an overlap.
+    const finish = pendingBooking();
+    const view = renderScreen();
+    fireEvent.press(await view.findByText('Add turn'));
+    await waitFor(() => expect(bookSlotMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      finish({ ok: true, data: {} });
+    });
+
+    expect(view.queryByText('Add turn')).toBeNull();
+    fireEvent.press(view.getByText('Booking…'));
+
+    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
+    expect(bookSlotMock).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a tap on the dimmed area while the booking is in flight', async () => {
     // Leaving would abandon a request whose result the person has not seen.
     const finish = pendingBooking();
@@ -454,6 +472,46 @@ describe('ChooseSlot', () => {
 
     expect(await findByText(hint)).toBeTruthy();
   });
+
+  it.each([
+    {
+      day: new Date(2031, 3, 30, 7, 0),
+      rule: 'FREQ=MONTHLY;BYMONTHDAY=31',
+      label: 'Every month on the 31st',
+    },
+    {
+      day: new Date(2031, 1, 28, 7, 0),
+      rule: 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29',
+      label: 'Every year on February 29',
+    },
+  ])(
+    'names the series day, not the moved-up date, when editing $day: $label',
+    async ({ day, rule, label }) => {
+      // The 31st series turns on 30 April; the occurrence's date is not the
+      // series' day, and showing "the 30th" says the series moved.
+      plan();
+      const editRoute = {
+        key: 'ChooseSlot-moved-up',
+        name: 'ChooseSlot',
+        params: {
+          sehajPathId: 'p1',
+          slotId: 'slot-1',
+          isRecurring: true,
+          initialRecurrenceRule: rule,
+          initialStartsAt: day.toISOString(),
+          initialDurationMinutes: 15,
+        },
+      } as never;
+
+      const { findAllByText } = render(
+        <Provider store={store}>
+          <ChooseSlot navigation={navigation} route={editRoute} />
+        </Provider>
+      );
+
+      expect((await findAllByText(label)).length).toBeGreaterThan(0);
+    }
+  );
 
   it('disables the selected time when its duration overlaps a turn', async () => {
     const now = new Date();

@@ -88,17 +88,45 @@ const repeatRuleFor = (repeat: RepeatOption, startsAt: Date): string | undefined
   }
 };
 
-const repeatLabelFor = (repeat: RepeatOption, startsAt: Date): string => {
+/** The day a monthly or yearly series is pinned to. `month` is 0-based. */
+type RepeatAnchor = { month: number; date: number };
+
+const anchorOf = (startsAt: Date): RepeatAnchor => {
   const start = asLocalDateTime(startsAt);
+  return { month: start.month(), date: start.date() };
+};
+
+/**
+ * The day a saved monthly or yearly rule names. An occurrence can fall earlier
+ * than that day (the 31st series turns on 30 April, a 29 February series on
+ * the 28th), so the occurrence's own date is not the series' day.
+ */
+const ruleAnchorFor = (rule?: string): RepeatAnchor | undefined => {
+  const date = Number(/BYMONTHDAY=(\d+)/.exec(rule ?? '')?.[1]);
+  if (!date) {
+    return undefined;
+  }
+  const month = Number(/BYMONTH=(\d+)/.exec(rule ?? '')?.[1]);
+  return { month: month ? month - 1 : 0, date };
+};
+
+const repeatLabelFor = (
+  repeat: RepeatOption,
+  startsAt: Date,
+  anchor: RepeatAnchor = anchorOf(startsAt)
+): string => {
   switch (repeat) {
     case 'daily':
       return Constants.EVERY_DAY;
     case 'weekly':
-      return `${Constants.EVERY_WEEK} ${start.format('dddd')}`;
+      return `${Constants.EVERY_WEEK} ${asLocalDateTime(startsAt).format('dddd')}`;
     case 'monthly':
-      return `${Constants.EVERY_MONTH} ${ordinal(start.date())}`;
+      return `${Constants.EVERY_MONTH} ${ordinal(anchor.date)}`;
     case 'yearly':
-      return `${Constants.EVERY_YEAR} ${start.format('MMMM D')}`;
+      // 2000 is a leap year, so 29 February is a real date to format.
+      return `${Constants.EVERY_YEAR} ${asLocalDateTime(
+        new Date(2000, anchor.month, anchor.date)
+      ).format('MMMM D')}`;
     default:
       return Constants.DO_NOT_REPEAT;
   }
@@ -110,17 +138,20 @@ const repeatLabelFor = (repeat: RepeatOption, startsAt: Date): string => {
  * February, and 29 February falls on the 28th outside leap years. Say so, so
  * the picker does not promise a date some months skip.
  */
-const repeatDescriptionFor = (repeat: RepeatOption, startsAt: Date): string | undefined => {
-  const start = asLocalDateTime(startsAt);
+const repeatDescriptionFor = (
+  repeat: RepeatOption,
+  startsAt: Date,
+  anchor: RepeatAnchor = anchorOf(startsAt)
+): string | undefined => {
   switch (repeat) {
     case 'weekly':
       return Constants.REPEATS_WEEKLY_DESCRIPTION;
     case 'monthly':
-      return start.date() > 28
+      return anchor.date > 28
         ? Constants.REPEATS_MONTHLY_MONTH_END_DESCRIPTION
         : Constants.REPEATS_MONTHLY_DESCRIPTION;
     case 'yearly':
-      return start.month() === 1 && start.date() === 29
+      return anchor.month === 1 && anchor.date === 29
         ? Constants.REPEATS_YEARLY_LEAP_DAY_DESCRIPTION
         : Constants.REPEATS_YEARLY_DESCRIPTION;
     default:
@@ -313,9 +344,12 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
         }),
       ]);
       sheetAnimationRef.current = animation;
-      animation.start(({ finished }) => {
+      // Leave even if something stopped the animation part-way: the close was
+      // already decided. Only an unmounted sheet must not call it, since
+      // `goBack` would then pop whatever screen is on top.
+      animation.start(() => {
         sheetClosingRef.current = false;
-        if (finished && mountedRef.current) {
+        if (mountedRef.current) {
           navigation.goBack();
         }
       });
@@ -447,6 +481,19 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const enforceLeadTime =
     !isEditing ||
     (ENFORCE_EDIT_BOOKING_LEAD_TIME && startsAt.getTime() !== originalStartsAt.getTime());
+  // Editing a series turn that stays on its day keeps the series' rule, so the
+  // repeat reads from that rule: "Every month on the 31st" on the 30 April
+  // turn, not "the 30th". Only for the series' own repeat option; any other
+  // option, or a move to another day, builds a new rule from the new date.
+  const seriesAnchor = useMemo(
+    () =>
+      isRecurringEdit && asLocalDateTime(startsAt).isSame(asLocalDateTime(originalStartsAt), 'day')
+        ? ruleAnchorFor(route.params.initialRecurrenceRule)
+        : undefined,
+    [isRecurringEdit, originalStartsAt, route.params.initialRecurrenceRule, startsAt]
+  );
+  const anchorForOption = (option: RepeatOption) =>
+    option === initialRepeat ? seriesAnchor : undefined;
   const availability = useMemo(() => {
     if (slots === null) {
       return null;
@@ -560,6 +607,10 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       }
       setBooking(true);
       bookingRef.current = true;
+      // Set once the server has the turn. The sheet is then closing, so it
+      // stays busy: re-enabling "Add turn" during the close animation let a
+      // second tap book the same time again.
+      let saved = false;
       const analyticsEvent = isEditing ? 'TURN_EDIT' : 'TURN_ADD';
       try {
         let result;
@@ -619,6 +670,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           // is always refreshed. Only leaving is conditional: a late
           // `goBack()` would pop whatever is on top by then.
           notifyPlanRefresh(sehajPathId, availability.slot.startsAt);
+          saved = true;
           if (mountedRef.current) {
             dismissSheet(true);
           }
@@ -640,9 +692,11 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           showErrorAlert(ErrorConstants.FAILED_TO_BOOK_TURN);
         }
       } finally {
-        bookingRef.current = false;
-        if (mountedRef.current) {
-          setBooking(false);
+        if (!saved) {
+          bookingRef.current = false;
+          if (mountedRef.current) {
+            setBooking(false);
+          }
         }
       }
     },
@@ -692,12 +746,21 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => true,
+        // No drag once the sheet is closing or saving. Grabbing it mid-close
+        // stopped the close animation, so `goBack` never ran and the sheet
+        // sprang back open over a turn that was already saved.
+        onStartShouldSetPanResponder: () => !sheetClosingRef.current && !bookingRef.current,
+        onStartShouldSetPanResponderCapture: () => !sheetClosingRef.current && !bookingRef.current,
         onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+          !sheetClosingRef.current &&
+          !bookingRef.current &&
+          gesture.dy > 4 &&
+          Math.abs(gesture.dy) > Math.abs(gesture.dx),
         onMoveShouldSetPanResponderCapture: (_, gesture) =>
-          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+          !sheetClosingRef.current &&
+          !bookingRef.current &&
+          gesture.dy > 4 &&
+          Math.abs(gesture.dy) > Math.abs(gesture.dx),
         onPanResponderGrant: () => {
           sheetAnimationRef.current?.stop();
         },
@@ -933,7 +996,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                   {repeat === 'none' ? <RepeatOffIcon /> : <RepeatIcon />}
                 </View>
                 <Text style={[styles.fieldText, styles.repeatFieldText]}>
-                  {repeatLabelFor(repeat, startsAt)}
+                  {repeatLabelFor(repeat, startsAt, anchorForOption(repeat))}
                 </Text>
                 <View style={styles.repeatFieldChevron}>
                   <RightChevronIcon />
@@ -956,7 +1019,11 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
               <Text style={styles.repeatTitle}>{Constants.REPEAT}</Text>
               {(['none', 'daily', 'weekly', 'monthly', 'yearly'] as RepeatOption[]).map(
                 (option) => {
-                  const description = repeatDescriptionFor(option, startsAt);
+                  const description = repeatDescriptionFor(
+                    option,
+                    startsAt,
+                    anchorForOption(option)
+                  );
                   const selected = repeat === option;
                   return (
                     <TouchableOpacity
@@ -969,7 +1036,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                       {option === 'none' ? <RepeatOffIcon /> : <RepeatIcon />}
                       <View style={styles.repeatOptionCopy}>
                         <Text style={styles.repeatOptionText}>
-                          {repeatLabelFor(option, startsAt)}
+                          {repeatLabelFor(option, startsAt, anchorForOption(option))}
                         </Text>
                         {description ? (
                           <Text style={styles.repeatOptionDescription}>{description}</Text>

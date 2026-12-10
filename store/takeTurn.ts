@@ -26,7 +26,9 @@ export type TakeTurnResult = { outcome: TakeTurnOutcome; session: SehajPathSessi
  *   which is the ordinary case for starting a turn;
  * - when the caller is already the reader, recording the turn on their reading
  *   is bookkeeping, so a refusal there must not be shown as an error over a
- *   reading they are in the middle of. They carry on in it, as Continue does.
+ *   reading they are in the middle of. They carry on in it, as Continue does;
+ * - a refused takeover because the other reader just finished starts the turn
+ *   instead, again as Continue does.
  */
 export const takeRecurringTurn = async (
   sehajPathId: string,
@@ -58,11 +60,19 @@ export const takeRecurringTurn = async (
     if (takeover.ok) {
       return { outcome: alreadyReading ? null : 'TAKEOVER', session: takeover.data };
     }
-    if (!alreadyReading) {
+    if (alreadyReading) {
+      reportUnexpectedGroupRefusal('attach turn to reading', takeover, [404, 409]);
+      return { outcome: 'READING_RESUME', session: live };
+    }
+    // The other reader may have finished between the lookup and the takeover
+    // ("Nobody is reading; start a new reading"). Re-read, as Continue does: if
+    // nobody is live now, the turn is simply started. Someone still reading
+    // means the takeover really was refused.
+    reportUnexpectedGroupRefusal('takeover reading', takeover, [404, 409]);
+    const latest = await currentSession(sehajPathId);
+    if (latest.ok && latest.data && isTurnStillLive(latest.data)) {
       throw new Error(takeover.message);
     }
-    reportUnexpectedGroupRefusal('attach turn to reading', takeover, [404, 409]);
-    return { outcome: 'READING_RESUME', session: live };
   }
 
   const started = await startReading(sehajPathId, occurrenceId);
