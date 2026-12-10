@@ -17,8 +17,10 @@ import { getAngContent } from '../db';
 import { PathScreenStyles, SafeAreaStyle } from '@styles';
 import {
   DateData,
+  isBackAction,
   PathData,
   useInternet,
+  useJumpedAngBackGuard,
   useNavigation,
   usePathNavigation,
   useScrollToSavedPath,
@@ -479,6 +481,11 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       if (isRestoringScroll.current) {
         return;
       }
+      // A member reading along is scrolled by the reader, not by themselves;
+      // see `persistCurrentScrollPosition`.
+      if (followingRef.current) {
+        return;
+      }
       try {
         // Store reading position locally, but do not create an API operation
         // while the user is still reading. Leaving/backgrounding/manual Sync
@@ -560,6 +567,15 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
   const persistCurrentScrollPosition = useCallback(async (): Promise<boolean> => {
     if (!pathAng) {
       return true; // nothing to save
+    }
+    // Reading along, the screen shows where the READER is, and only the reader
+    // moves the group: a long press, Finish, or leaving their turn. Saving the
+    // top line here, when a member reading along closed the reader or put the
+    // app in the background, wrote it to the group as if they had read it
+    // themselves. On another screen size or font size that line can be ahead
+    // of the reader. Their device keeps the group position it was sent.
+    if (followingRef.current) {
+      return true;
     }
 
     try {
@@ -939,7 +955,9 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       // not ask a second save question while leaving the reader for Home.
       skipLeavePersist.current = true;
       setIsAngNavigation(false);
-      navigation.popTo(Routes.Home);
+      // After the flag change has rendered, as in the discard branch of
+      // `usePathNavigation`; the guard lets `popTo` through either way.
+      setTimeout(() => navigation.popTo(Routes.Home), 0);
     },
     onScroll: debouncedScrollSave,
     onTakeoverSave: saveTakeoverPankti,
@@ -954,13 +972,61 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
     onError: showErrorAlert,
   });
 
+  // While a jumped ang is on screen, a back (iOS swipe, header back) asks the
+  // same save/discard question as Android hardware back. The app's own exits
+  // pass through; see `useJumpedAngBackGuard`.
+  useJumpedAngBackGuard({ isAngNavigation, requestExit, navigation });
+
+  // What to do once the drawer has fully closed; see `runAfterDrawerClosed`.
+  const afterDrawerClosedRef = useRef<(() => void) | null>(null);
+  const afterDrawerClosedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleDrawerClosed = useCallback(() => {
+    if (afterDrawerClosedTimerRef.current !== null) {
+      clearTimeout(afterDrawerClosedTimerRef.current);
+      afterDrawerClosedTimerRef.current = null;
+    }
+    const action = afterDrawerClosedRef.current;
+    afterDrawerClosedRef.current = null;
+    action?.();
+  }, []);
+
+  /**
+   * Runs `action` once the drawer is gone.
+   *
+   * The Finish sheet is a Modal, and so is the drawer. iOS cannot present a
+   * Modal while another is on screen or closing: opening Finish from a drawer
+   * tap showed nothing and left the reader stuck. Android does not have this
+   * limit. The timer only covers a close that never reports back.
+   */
+  const runAfterDrawerClosed = useCallback(
+    (action: () => void) => {
+      afterDrawerClosedRef.current = action;
+      if (afterDrawerClosedTimerRef.current !== null) {
+        clearTimeout(afterDrawerClosedTimerRef.current);
+      }
+      afterDrawerClosedTimerRef.current = setTimeout(handleDrawerClosed, 1000);
+    },
+    [handleDrawerClosed]
+  );
+
+  useEffect(
+    () => () => {
+      if (afterDrawerClosedTimerRef.current !== null) {
+        clearTimeout(afterDrawerClosedTimerRef.current);
+      }
+      afterDrawerClosedRef.current = null;
+    },
+    []
+  );
+
   const handlePathDrawerNavigate = useCallback(
     (targetRoute: string, targetPathId?: number) => {
       // Settings is a round trip and does not leave the reader. Every other
       // drawer destination leaves an active shared turn, so force the Finish
       // sheet instead of offering the personal-path save/discard prompt.
       if (live?.driving && targetRoute !== Routes.Setting) {
-        requestExit();
+        runAfterDrawerClosed(requestExit);
         return;
       }
       const destinationLabels: Record<string, string> = {
@@ -974,7 +1040,7 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
         destinationLabels[targetRoute] ?? 'that screen'
       );
     },
-    [confirmBeforeLeaving, handleDrawerNavigate, live?.driving, requestExit]
+    [confirmBeforeLeaving, handleDrawerNavigate, live?.driving, requestExit, runAfterDrawerClosed]
   );
 
   const handleAngsRightArrow = useCallback(() => {
@@ -1252,7 +1318,14 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
   //
   // App backgrounding is covered separately by the AppState listener below.
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', () => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      // `useJumpedAngBackGuard` has blocked this back while the save question
+      // is open. Do not checkpoint the unsaved ang merely because its blocked
+      // removal event was observed here. Any other removal is a real exit: the
+      // guard lets it through, and re-dispatching it does not fire this again.
+      if (isAngNavigation && isBackAction(event.data.action)) {
+        return;
+      }
       if (leaveCheckpointDone.current) {
         return;
       }
@@ -1262,7 +1335,7 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       );
     });
     return unsubscribe;
-  }, [navigation, checkpointScrollBeforeBackground]);
+  }, [navigation, checkpointScrollBeforeBackground, isAngNavigation]);
 
   // While the reader is focused: register it as the active path (so a foreground
   // GET /paths refresh never overwrites/removes the path being read), and run the
@@ -1396,6 +1469,7 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
           drawerVisible={isDrawerVisible}
           onCloseDrawer={handleCloseDrawer}
           onNavigateDrawer={handlePathDrawerNavigate}
+          onDrawerClosed={handleDrawerClosed}
           pathId={route.params.pathId}
           onGoToAng={handleGoToAngPress}
           onSave={handleSavePress}
