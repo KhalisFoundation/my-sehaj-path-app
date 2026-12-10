@@ -542,7 +542,7 @@ export const TurnsTab = ({
       setDeleteError(
         error instanceof Error && error.message.length > 0
           ? error.message
-          : 'Unable to take this turn. Please try again.'
+          : Constants.TAKE_TURN_FAILED_MESSAGE
       );
     } finally {
       setTakingTurnId(null);
@@ -789,7 +789,7 @@ export const TurnsTab = ({
           <>
             <Text style={dialogStyles.title}>
               {turnActionError === 'TAKE'
-                ? 'Unable to take turn'
+                ? Constants.TAKE_TURN_FAILED_TITLE
                 : Constants.DELETE_TURN_FAILED_TITLE}
             </Text>
             <Text style={dialogStyles.message}>{deleteError}</Text>
@@ -815,20 +815,20 @@ export const TurnsTab = ({
         ) : recurringDeleteScopeOpen ? (
           <>
             <View style={styles.turnOptionsHeader}>
-              <Text style={styles.turnOptionsTitle}>Delete recurring turn</Text>
+              <Text style={styles.turnOptionsTitle}>{Constants.DELETE_RECURRING_TURN}</Text>
               <TouchableOpacity
                 style={styles.turnOptionsClose}
                 onPress={closeSlotMenu}
                 disabled={deletingSlotId !== null}
                 accessibilityRole="button"
-                accessibilityLabel="Close delete recurring turn"
+                accessibilityLabel={Constants.CLOSE_DELETE_RECURRING_TURN}
                 hitSlop={8}
               >
                 <CrossIcon />
               </TouchableOpacity>
             </View>
             <Text style={styles.turnOptionsConfirmationMessage}>
-              Choose whether to remove only this scheduled turn or this turn and future turns.
+              {Constants.DELETE_RECURRING_TURN_MESSAGE}
             </Text>
             <TouchableOpacity
               style={styles.turnOptionsPrimaryAction}
@@ -838,7 +838,7 @@ export const TurnsTab = ({
               disabled={deletingSlotId !== null}
               accessibilityRole="button"
             >
-              <Text style={styles.turnOptionsPrimaryText}>Delete this turn</Text>
+              <Text style={styles.turnOptionsPrimaryText}>{Constants.DELETE_THIS_TURN}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.turnOptionsDeleteAction}
@@ -848,7 +848,9 @@ export const TurnsTab = ({
               disabled={deletingSlotId !== null}
               accessibilityRole="button"
             >
-              <Text style={styles.turnOptionsDeleteText}>Delete this and following turns</Text>
+              <Text style={styles.turnOptionsDeleteText}>
+                {Constants.DELETE_THIS_AND_FOLLOWING_TURNS}
+              </Text>
             </TouchableOpacity>
           </>
         ) : deleteConfirmationOpen ? (

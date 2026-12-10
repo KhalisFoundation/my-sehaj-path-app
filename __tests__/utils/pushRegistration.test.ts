@@ -68,6 +68,26 @@ describe('registering the device for push', () => {
     expect(register).toHaveBeenCalledTimes(2);
   });
 
+  it('retries straight away when NetInfo already knows the device is online', async () => {
+    // NetInfo calls the listener inside `addEventListener` when it already has
+    // a state, which it always does here: App subscribes at startup. The
+    // retry used to throw there, before it could run.
+    const stopListening = jest.fn();
+    addListener.mockImplementation((listener: (state: object) => void) => {
+      listener({ isConnected: true, isInternetReachable: true });
+      return stopListening;
+    });
+    register.mockResolvedValueOnce(noResponse).mockResolvedValue(ok);
+
+    await registerPushNotifications('auth');
+    await flush();
+
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(stopListening).toHaveBeenCalled();
+    expect(recordError).not.toHaveBeenCalled();
+    expect(onTokenRefresh).toHaveBeenCalled();
+  });
+
   it('still reports the server refusing the registration', async () => {
     register.mockResolvedValueOnce({
       error: { message: 'bad' },

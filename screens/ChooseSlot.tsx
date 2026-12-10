@@ -104,14 +104,25 @@ const repeatLabelFor = (repeat: RepeatOption, startsAt: Date): string => {
   }
 };
 
-const repeatDescriptionFor = (repeat: RepeatOption): string | undefined => {
+/**
+ * The API moves a date a month or year does not have to its last day (see
+ * `clampToMonthEnd` in the API): the 31st falls on the 30th, or on 28/29
+ * February, and 29 February falls on the 28th outside leap years. Say so, so
+ * the picker does not promise a date some months skip.
+ */
+const repeatDescriptionFor = (repeat: RepeatOption, startsAt: Date): string | undefined => {
+  const start = asLocalDateTime(startsAt);
   switch (repeat) {
     case 'weekly':
-      return 'Repeats weekly on the selected day';
+      return Constants.REPEATS_WEEKLY_DESCRIPTION;
     case 'monthly':
-      return 'Repeats monthly on the selected date';
+      return start.date() > 28
+        ? Constants.REPEATS_MONTHLY_MONTH_END_DESCRIPTION
+        : Constants.REPEATS_MONTHLY_DESCRIPTION;
     case 'yearly':
-      return 'Repeats yearly on the selected date';
+      return start.month() === 1 && start.date() === 29
+        ? Constants.REPEATS_YEARLY_LEAP_DAY_DESCRIPTION
+        : Constants.REPEATS_YEARLY_DESCRIPTION;
     default:
       return undefined;
   }
@@ -553,8 +564,22 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       try {
         let result;
         if (isEditing) {
+          // Send the rule only when it can differ from the series' own: the
+          // repeat changed, or the turn moved to another day (a weekly or
+          // monthly rule follows the day). A time or length change keeps the
+          // stored rule and timezone, which the API rebuilds the series from.
+          // Sending them anyway carried this device's timezone into someone
+          // else's series.
+          const dayChanged = !asLocalDateTime(availability.slot.startsAt).isSame(
+            asLocalDateTime(originalStartsAt),
+            'day'
+          );
           let updatedRecurrence: { recurrenceRule: string; recurrenceTimezone: string } | undefined;
-          if (editScope === 'THIS_AND_FUTURE' && recurrenceRule) {
+          if (
+            editScope === 'THIS_AND_FUTURE' &&
+            recurrenceRule &&
+            (recurrenceChanged || dayChanged)
+          ) {
             updatedRecurrence = {
               recurrenceRule,
               recurrenceTimezone: deviceTimeZone(),
@@ -630,6 +655,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       isRecurringEdit,
       load,
       dismissSheet,
+      originalStartsAt,
       recurrenceChanged,
       recurrenceRule,
       repeat,
@@ -641,7 +667,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   // A recurring date, time or length edit opens the scope sheet before anything
   // is saved, so "Continue" describes that step; the sheet's own button is the
   // update confirmation.
-  let actionLabel = isEditing ? 'Update turn' : Constants.ADD_TURN;
+  let actionLabel = isEditing ? Constants.UPDATE_TURN : Constants.ADD_TURN;
   // Only a recurring edit that still has to ask which turns change continues
   // to the scope sheet; a repeat-option change saves straight away.
   if (isRecurringEdit && !recurrenceChanged) {
@@ -654,13 +680,13 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   // change on a repeating turn; a repeat-option change never asks.
   const thisTurnOnly: ScopeOption = {
     scope: 'OCCURRENCE',
-    title: 'Update this turn',
-    description: 'Only this scheduled turn will change.',
+    title: Constants.UPDATE_THIS_TURN,
+    description: Constants.UPDATE_THIS_TURN_DESCRIPTION,
   };
   const thisAndFollowing: ScopeOption = {
     scope: 'THIS_AND_FUTURE',
-    title: 'Update this and following turns',
-    description: 'Past turns and already booked turns stay unchanged.',
+    title: Constants.UPDATE_THIS_AND_FOLLOWING_TURNS,
+    description: Constants.UPDATE_FOLLOWING_DESCRIPTION,
   };
   const scopeOptions = [thisTurnOnly, thisAndFollowing];
   const panResponder = useMemo(
@@ -930,7 +956,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
               <Text style={styles.repeatTitle}>{Constants.REPEAT}</Text>
               {(['none', 'daily', 'weekly', 'monthly', 'yearly'] as RepeatOption[]).map(
                 (option) => {
-                  const description = repeatDescriptionFor(option);
+                  const description = repeatDescriptionFor(option, startsAt);
                   const selected = repeat === option;
                   return (
                     <TouchableOpacity

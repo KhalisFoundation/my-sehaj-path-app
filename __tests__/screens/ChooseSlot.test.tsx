@@ -417,6 +417,44 @@ describe('ChooseSlot', () => {
     expect(recurrence?.recurrenceRule).toBe(expectedRule(startsAt as Date));
   });
 
+  it.each([
+    {
+      day: new Date(2031, 0, 31, 7, 0),
+      option: /^Every month on the /,
+      hint: 'Repeats monthly on the selected date, or the last day of shorter months',
+    },
+    {
+      day: new Date(2032, 1, 29, 7, 0),
+      option: /^Every year on /,
+      hint: 'Repeats yearly on 29 February, or 28 February when it is not a leap year',
+    },
+  ])('says where a turn lands when a month has no such date: $hint', async ({ day, hint }) => {
+    // The API moves the 31st to the last day of shorter months and 29 February
+    // to the 28th; the picker must not promise the exact date every time.
+    plan();
+    const editRoute = {
+      key: 'ChooseSlot-month-end',
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: 'slot-1',
+        isRecurring: true,
+        initialRecurrenceRule: 'FREQ=DAILY',
+        initialStartsAt: day.toISOString(),
+        initialDurationMinutes: 15,
+      },
+    } as never;
+
+    const { findByLabelText, findByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute} />
+      </Provider>
+    );
+    fireEvent.press(await findByLabelText('Repeat options'));
+
+    expect(await findByText(hint)).toBeTruthy();
+  });
+
   it('disables the selected time when its duration overlaps a turn', async () => {
     const now = new Date();
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -681,7 +719,7 @@ describe('ChooseSlot', () => {
     expect(updateSlotMock.mock.calls[0][6]).toBe(false);
   });
 
-  it('updates the timezone for a time-only this-and-following edit', async () => {
+  it('sends no rule or timezone for a time-only this-and-following edit', async () => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const editRoute = {
       key: 'ChooseSlot-time-only-series',
@@ -711,8 +749,44 @@ describe('ChooseSlot', () => {
 
     await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
     expect(updateSlotMock.mock.calls[0][4]).toBe('THIS_AND_FUTURE');
-    expect(updateSlotMock.mock.calls[0][5]).toMatchObject({
-      recurrenceRule: 'FREQ=DAILY',
+    // The series keeps its own rule and timezone. Sending this device's would
+    // move someone else's series into the editor's timezone.
+    expect(updateSlotMock.mock.calls[0][5]).toBeUndefined();
+  });
+
+  it('sends the rule when a this-and-following edit moves the turn to another day', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const editRoute = {
+      key: 'ChooseSlot-moved-series',
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: '11111111-1111-5111-8111-111111111111',
+        initialStartsAt: tomorrow.toISOString(),
+        initialDurationMinutes: 15,
+        isRecurring: true,
+        initialRecurrenceRule: 'FREQ=WEEKLY;BYDAY=MO',
+      },
+    } as never;
+    updateSlotMock.mockResolvedValue({ ok: true, data: {} } as never);
+    const { findByLabelText, findByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute} />
+      </Provider>
+    );
+
+    fireEvent.press(await findByLabelText('Date picker'));
+    fireEvent.press(await findByLabelText('Native date picker'));
+    fireEvent.press(await findByText('OK'));
+    fireEvent.press(await findByText('Continue'));
+    fireEvent.press(await findByText('Update this and following turns'));
+    fireEvent.press(await findByLabelText('Confirm update'));
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    const [, , startsAt, , , recurrence] = updateSlotMock.mock.calls[0];
+    expect((startsAt as Date).toDateString()).not.toBe(tomorrow.toDateString());
+    expect(recurrence).toMatchObject({
+      recurrenceRule: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=/),
       recurrenceTimezone: expect.any(String),
     });
   });
