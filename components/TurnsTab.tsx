@@ -254,6 +254,9 @@ export const TurnsTab = ({
   const [turnActionError, setTurnActionError] = useState<'DELETE' | 'TAKE' | null>(null);
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
   const [recurringDeleteScopeOpen, setRecurringDeleteScopeOpen] = useState(false);
+  // The scope the confirmation step will delete with. Set only when a series
+  // turn chose "this and following"; an ordinary turn confirms with none.
+  const [confirmDeleteScope, setConfirmDeleteScope] = useState<DeleteScope | undefined>(undefined);
   // The scope of the delete in flight, kept only so a retry sends exactly what
   // the failed attempt sent. It is never read to start a new delete: every
   // delete states its own scope, so one choice cannot leak into the next.
@@ -440,6 +443,52 @@ export const TurnsTab = ({
     },
     [clockNow, onTakeTurn]
   );
+  // Edit and delete are for a turn of yours (or any turn, for a manager) that
+  // has not started. The calendar and the open menu both ask here, so a menu
+  // left open past the turn's start stops offering them.
+  const canChangeSlot = useCallback(
+    (slot: SehajPathSlot): boolean =>
+      (slot.isMine ||
+        (currentMemberId !== undefined && slot.readerMemberId === currentMemberId) ||
+        canManageSlots) &&
+      slot.status === 'SCHEDULED' &&
+      isAfter(slot.startsAt, clockNow),
+    [canManageSlots, clockNow, currentMemberId]
+  );
+  const canEditSlot = useCallback(
+    (slot: SehajPathSlot) => onEditSlot !== undefined && canChangeSlot(slot),
+    [canChangeSlot, onEditSlot]
+  );
+  const canCancelSlot = useCallback(
+    (slot: SehajPathSlot) => onCancelSlot !== undefined && canChangeSlot(slot),
+    [canChangeSlot, onCancelSlot]
+  );
+  // A menu left open while the turn starts or ends can lose every action it
+  // had. Close it then, rather than show an empty sheet. A failed action keeps
+  // its retry card, and nothing closes while a request is in flight.
+  useEffect(() => {
+    if (
+      selectedSlot &&
+      deletingSlotId === null &&
+      takingTurnId === null &&
+      turnActionError === null &&
+      !canEditSlot(selectedSlot) &&
+      !canCancelSlot(selectedSlot) &&
+      !canTakeTurn(selectedSlot)
+    ) {
+      setDeleteConfirmationOpen(false);
+      setRecurringDeleteScopeOpen(false);
+      setSelectedSlot(null);
+    }
+  }, [
+    canCancelSlot,
+    canEditSlot,
+    canTakeTurn,
+    deletingSlotId,
+    selectedSlot,
+    takingTurnId,
+    turnActionError,
+  ]);
   const scheduleMaxHeight =
     headerHeight > 0 && footerHeight > 0
       ? Math.max(0, windowHeight - headerHeight - footerHeight - UIConstants.PADDING * 23)
@@ -466,6 +515,7 @@ export const TurnsTab = ({
       if (isRecurringTurn(selectedSlot)) {
         setRecurringDeleteScopeOpen(true);
       } else {
+        setConfirmDeleteScope(undefined);
         setDeleteConfirmationOpen(true);
       }
     }
@@ -688,19 +738,8 @@ export const TurnsTab = ({
                   : undefined;
                 const readerLabel = slot.isMine ? Constants.YOU : slot.readerLabel;
                 const avatarUri = member && avatarUriFor ? avatarUriFor(member) : null;
-                const belongsToCurrentMember =
-                  slot.isMine ||
-                  (currentMemberId !== undefined && slot.readerMemberId === currentMemberId);
-                const editable =
-                  (belongsToCurrentMember || canManageSlots) &&
-                  slot.status === 'SCHEDULED' &&
-                  isAfter(slot.sourceSlot.startsAt, clockNow) &&
-                  onEditSlot !== undefined;
-                const cancellable =
-                  (belongsToCurrentMember || canManageSlots) &&
-                  slot.status === 'SCHEDULED' &&
-                  isAfter(slot.sourceSlot.startsAt, clockNow) &&
-                  onCancelSlot !== undefined;
+                const editable = canEditSlot(slot.sourceSlot);
+                const cancellable = canCancelSlot(slot.sourceSlot);
                 const takeable = canTakeTurn(slot.sourceSlot);
                 let slotAccessibilityLabel: string | undefined;
                 if (followable) {
@@ -843,7 +882,11 @@ export const TurnsTab = ({
             <TouchableOpacity
               style={styles.turnOptionsDeleteAction}
               onPress={() => {
-                handleDeleteSelectedSlot('THIS_AND_FUTURE').catch(() => undefined);
+                // Every following turn goes too, with no undo, so this one asks
+                // again, as deleting an ordinary turn does.
+                setConfirmDeleteScope('THIS_AND_FUTURE');
+                setRecurringDeleteScopeOpen(false);
+                setDeleteConfirmationOpen(true);
               }}
               disabled={deletingSlotId !== null}
               accessibilityRole="button"
@@ -857,7 +900,9 @@ export const TurnsTab = ({
           <>
             <View style={styles.turnOptionsHeader}>
               <Text style={styles.turnOptionsTitle}>
-                {Constants.DELETE_TURN_CONFIRMATION_TITLE}
+                {confirmDeleteScope === 'THIS_AND_FUTURE'
+                  ? Constants.DELETE_FOLLOWING_TURNS_CONFIRMATION_TITLE
+                  : Constants.DELETE_TURN_CONFIRMATION_TITLE}
               </Text>
               <TouchableOpacity
                 style={styles.turnOptionsClose}
@@ -871,7 +916,9 @@ export const TurnsTab = ({
               </TouchableOpacity>
             </View>
             <Text style={styles.turnOptionsConfirmationMessage}>
-              {Constants.DELETE_TURN_CONFIRMATION_MESSAGE}
+              {confirmDeleteScope === 'THIS_AND_FUTURE'
+                ? Constants.DELETE_FOLLOWING_TURNS_CONFIRMATION_MESSAGE
+                : Constants.DELETE_TURN_CONFIRMATION_MESSAGE}
             </Text>
             <View style={styles.turnOptionsConfirmationActions}>
               <TouchableOpacity
@@ -886,7 +933,7 @@ export const TurnsTab = ({
               <TouchableOpacity
                 style={styles.turnOptionsConfirmDeleteAction}
                 onPress={() => {
-                  handleDeleteSelectedSlot().catch(() => undefined);
+                  handleDeleteSelectedSlot(confirmDeleteScope).catch(() => undefined);
                 }}
                 disabled={deletingSlotId !== null}
                 accessibilityRole="button"
@@ -958,7 +1005,7 @@ export const TurnsTab = ({
                 )}
               </TouchableOpacity>
             ) : null}
-            {selectedSlot && onEditSlot && !canTakeTurn(selectedSlot) ? (
+            {selectedSlot && canEditSlot(selectedSlot) && !canTakeTurn(selectedSlot) ? (
               <TouchableOpacity
                 style={styles.turnOptionsPrimaryAction}
                 onPress={handleEditSelectedSlot}
@@ -969,7 +1016,7 @@ export const TurnsTab = ({
                 <Text style={styles.turnOptionsPrimaryText}>{Constants.EDIT_TURN}</Text>
               </TouchableOpacity>
             ) : null}
-            {selectedSlot && !canTakeTurn(selectedSlot) ? (
+            {selectedSlot && canCancelSlot(selectedSlot) && !canTakeTurn(selectedSlot) ? (
               <View style={styles.turnOptionsDestructiveSection}>
                 <TouchableOpacity
                   style={styles.turnOptionsDeleteAction}

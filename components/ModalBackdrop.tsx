@@ -7,6 +7,10 @@ interface Props {
   style?: StyleProp<ViewStyle>;
 }
 
+const styles = StyleSheet.create({
+  tint: { backgroundColor: UIConstants.MODAL_BACKDROP_COLOR },
+});
+
 /**
  * The one backdrop behind every sidebar, sheet, pop-up and dialog: a soft blur
  * of the screen underneath with a grey tint over it.
@@ -31,7 +35,3 @@ export const ModalBackdrop = ({ style }: Props) => (
     <View style={[StyleSheet.absoluteFill, styles.tint]} />
   </View>
 );
-
-const styles = StyleSheet.create({
-  tint: { backgroundColor: UIConstants.MODAL_BACKDROP_COLOR },
-});
