@@ -377,13 +377,18 @@ const NO_RESPONSE_BREADCRUMB = 'push: registration got no response from the serv
  */
 const retryWhenOnline = (attempt: () => Promise<RegistrationOutcome>): (() => void) => {
   let done = false;
-  const unsubscribe = NetInfo.addEventListener((state) => {
+  // Declared before subscribing: NetInfo calls the listener synchronously,
+  // inside `addEventListener`, whenever it already knows the state (always, as
+  // App subscribes at startup). A `const` assigned from the call was not set
+  // yet there, so the retry threw instead of running.
+  let unsubscribe: (() => void) | undefined;
+  unsubscribe = NetInfo.addEventListener((state) => {
     const online = state.isConnected === true && state.isInternetReachable !== false;
     if (done || !online) {
       return;
     }
     done = true;
-    unsubscribe();
+    unsubscribe?.();
     attempt()
       .then((outcome) => {
         if (outcome === 'no-response') {
@@ -392,9 +397,14 @@ const retryWhenOnline = (attempt: () => Promise<RegistrationOutcome>): (() => vo
       })
       .catch((error) => recordError(error, 'push: registration retry failed'));
   });
+  // Already online: the listener ran during the call above, before it could
+  // unsubscribe itself.
+  if (done) {
+    unsubscribe();
+  }
   return () => {
     done = true;
-    unsubscribe();
+    unsubscribe?.();
   };
 };
 
