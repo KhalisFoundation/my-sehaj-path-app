@@ -296,6 +296,75 @@ describe('ChooseSlot when the date changes while the schedule is loading', () =>
   });
 });
 
+describe('ChooseSlot editing a turn that starts in 10 minutes', () => {
+  // Inside the 15-minute booking lead. The mocked time picker always picks
+  // 7:07, which from here is a NEW start only 12 minutes away.
+  const turnAt = new Date(2030, 0, 15, 7, 5, 0);
+  beforeEach(() => {
+    pinClock(new Date(2030, 0, 15, 6, 55, 0));
+    updateSlotMock.mockResolvedValue({ ok: true, data: {} } as never);
+  });
+
+  const editRoute = (params: Record<string, unknown> = {}) =>
+    ({
+      key: `ChooseSlot-soon-${Object.keys(params).join('-') || 'one-time'}`,
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: '11111111-1111-5111-8111-111111111111',
+        initialStartsAt: turnAt.toISOString(),
+        initialDurationMinutes: 15,
+        ...params,
+      },
+    } as never);
+
+  const renderEdit = (params?: Record<string, unknown>) =>
+    render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute(params)} />
+      </Provider>
+    );
+
+  it('can still change its length, because the start is already booked', async () => {
+    const { findByText, queryByText } = renderEdit();
+
+    fireEvent.press(await findByText('30 mins'));
+    expect(queryByText('Choose a time at least 15 minutes from now.')).toBeNull();
+    fireEvent.press(await findByText('Update turn'));
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    const [, , startsAt, endsAt] = updateSlotMock.mock.calls[0];
+    expect((startsAt as Date).getTime()).toBe(turnAt.getTime());
+    expect((endsAt as Date).getTime() - turnAt.getTime()).toBe(30 * 60 * 1000);
+  });
+
+  it('can still change its repeat', async () => {
+    const { findAllByText, findByLabelText, findByText } = renderEdit({
+      isRecurring: true,
+      initialRecurrenceRule: 'FREQ=DAILY',
+    });
+
+    fireEvent.press(await findByLabelText('Repeat options'));
+    fireEvent.press((await findAllByText(/^Every week on /))[0]);
+    fireEvent.press(await findByText('Update turn'));
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    expect(updateSlotMock.mock.calls[0][4]).toBe('THIS_AND_FUTURE');
+  });
+
+  it('still refuses moving the start to another time under 15 minutes away', async () => {
+    const { findByLabelText, findByText } = renderEdit();
+
+    fireEvent.press(await findByLabelText('Start time picker'));
+    fireEvent.press(await findByLabelText('Native time picker'));
+    fireEvent.press(await findByText('OK'));
+
+    expect(await findByText('Choose a time at least 15 minutes from now.')).toBeTruthy();
+    fireEvent.press(await findByText('Update turn'));
+    expect(updateSlotMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('ChooseSlot', () => {
   it('uses the full design duration range', async () => {
     const { findByText, queryByTestId } = renderScreen();
@@ -606,7 +675,7 @@ describe('ChooseSlot', () => {
     expect(updateSlotMock.mock.calls[0][4]).toBe('OCCURRENCE');
   });
 
-  it('changes a repeat rule for this and following turns only', async () => {
+  it('saves a new repeat rule for this and following turns without asking', async () => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const editRoute = {
       key: 'ChooseSlot-recurring-rule-edit',
@@ -629,14 +698,10 @@ describe('ChooseSlot', () => {
 
     fireEvent.press(await findByLabelText('Repeat options'));
     fireEvent.press((await findAllByText(/^Every week on /))[0]);
-    fireEvent.press(await findByText('Continue'));
-
-    // A new repeat rule has one valid meaning, so that is the only choice,
-    // already selected, with the reason shown. Nothing is saved yet.
-    expect(await findByText('The new repeat schedule applies from this turn onward.')).toBeTruthy();
+    // The option itself says what happens, and a new rule can only apply from
+    // this turn onward, so the button saves straight away: no scope sheet.
+    fireEvent.press(await findByText('Update turn'));
     expect(queryByText('Update this turn')).toBeNull();
-    expect(updateSlotMock).not.toHaveBeenCalled();
-    fireEvent.press(await findByLabelText('Confirm update'));
 
     await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
     expect(updateSlotMock.mock.calls[0][4]).toBe('THIS_AND_FUTURE');
@@ -644,6 +709,72 @@ describe('ChooseSlot', () => {
       recurrenceRule: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=/),
       recurrenceTimezone: expect.any(String),
     });
+  });
+
+  it('stops a repeating turn from this turn on when "Do not repeat" is chosen', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const editRoute = {
+      key: 'ChooseSlot-recurring-stop',
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: '11111111-1111-5111-8111-111111111111',
+        initialStartsAt: tomorrow.toISOString(),
+        initialDurationMinutes: 15,
+        isRecurring: true,
+        initialRecurrenceRule: 'FREQ=DAILY',
+      },
+    } as never;
+    updateSlotMock.mockResolvedValue({ ok: true, data: {} } as never);
+    const { findAllByText, findByLabelText, findByText, queryByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute} />
+      </Provider>
+    );
+
+    // The option is offered for a repeating turn too.
+    fireEvent.press(await findByLabelText('Repeat options'));
+    fireEvent.press((await findAllByText('Do not repeat'))[0]);
+    // Stopping only makes sense from this turn on, so it saves without asking.
+    fireEvent.press(await findByText('Update turn'));
+    expect(queryByText('Update this turn')).toBeNull();
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    const [, , , , editScope, recurrence, stopRepeating] = updateSlotMock.mock.calls[0];
+    expect(editScope).toBe('THIS_AND_FUTURE');
+    // No new rule is sent; the series is stopped instead.
+    expect(recurrence).toBeUndefined();
+    expect(stopRepeating).toBe(true);
+  });
+
+  it('does not stop the series for an ordinary edit of a repeating turn', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const editRoute = {
+      key: 'ChooseSlot-recurring-keep',
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: '11111111-1111-5111-8111-111111111111',
+        initialStartsAt: tomorrow.toISOString(),
+        initialDurationMinutes: 15,
+        isRecurring: true,
+        initialRecurrenceRule: 'FREQ=DAILY',
+      },
+    } as never;
+    updateSlotMock.mockResolvedValue({ ok: true, data: {} } as never);
+    const { findByLabelText, findByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute} />
+      </Provider>
+    );
+
+    fireEvent.press(await findByText('30 mins'));
+    fireEvent.press(await findByText('Continue'));
+    fireEvent.press(await findByText('Update this and following turns'));
+    fireEvent.press(await findByLabelText('Confirm update'));
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    expect(updateSlotMock.mock.calls[0][6]).toBe(false);
   });
 
   it('sends no rule or timezone for a time-only this-and-following edit', async () => {

@@ -60,6 +60,32 @@ beforeEach(() => {
 });
 
 describe('connectLive', () => {
+  it('tells the server the reader stepped away and came back with the existing event names', async () => {
+    const { socket, handle } = await start();
+    handle.sendPresence?.(true);
+    handle.sendPresence?.(false);
+    expect(socket.sent).toContainEqual({ event: 'reader-left', payload: undefined });
+    expect(socket.sent).toContainEqual({ event: 'reader-rejoined', payload: undefined });
+    handle.close();
+    // Nothing goes out once the connection is closed.
+    const sentBefore = socket.sent.length;
+    handle.sendPresence?.(true);
+    expect(socket.sent).toHaveLength(sentBefore);
+  });
+  it('says away again once the server confirms the connection, but not after coming back', async () => {
+    const { socket, handle } = await start();
+    const awaySent = () =>
+      (socket.sent as { event: string }[]).filter(({ event }) => event === 'reader-left').length;
+    handle.sendPresence?.(true);
+    expect(awaySent()).toBe(1);
+    // A reconnect while still away: the server only knows the reader from here on.
+    socket.fire('joined', { live: null });
+    expect(awaySent()).toBe(2);
+    handle.sendPresence?.(false);
+    socket.fire('joined', { live: null });
+    expect(awaySent()).toBe(2);
+    handle.close();
+  });
   it('authenticates the handshake and names the path, which the server resolves once', async () => {
     const connect = jest.fn(() => fakeSocket());
     await start({ connect: connect as never });

@@ -261,7 +261,7 @@ export const useReadingSession = ({
     onMembershipEnded?.();
   }, [onMembershipEnded]);
 
-  const { connection, readerLabel, reportNow } = useLiveReading({
+  const { connection, readerLabel, reportNow, reportAway, reportBack } = useLiveReading({
     live,
     pathAng,
     centerVerseId,
@@ -442,6 +442,8 @@ export const useReadingSession = ({
     leaveAfterReading,
     readerLabel,
     readerLeftNoticeOpen,
+    reportAway,
+    reportBack,
     readerNotice,
     takeoverInProgress: takeoverUntil !== null,
     readerRejoined,

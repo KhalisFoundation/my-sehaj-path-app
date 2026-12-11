@@ -647,10 +647,15 @@ describe('outboxCoordinator', () => {
       await coordinator.flushNow(); // initial attempt
       expect(mockCreate).toHaveBeenCalledTimes(1);
 
+      expect(store.getState().sync.errorIsFinal).toBe(false);
+
       await jest.advanceTimersByTimeAsync(10);
+      expect(store.getState().sync.errorIsFinal).toBe(false);
       await jest.advanceTimersByTimeAsync(20);
+      expect(store.getState().sync.errorIsFinal).toBe(false);
       await jest.advanceTimersByTimeAsync(30);
       expect(mockCreate).toHaveBeenCalledTimes(4); // initial + three retries
+      expect(store.getState().sync.errorIsFinal).toBe(true);
 
       await jest.advanceTimersByTimeAsync(1000);
       expect(mockCreate).toHaveBeenCalledTimes(4);

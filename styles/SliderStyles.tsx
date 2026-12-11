@@ -1,6 +1,9 @@
 import { StyleSheet } from 'react-native';
 
 export const SliderStyles = StyleSheet.create({
+  indicatorTrack: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dotSlot: { width: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
+  movingDot: { position: 'absolute', top: 0, left: 0 },
   sliderContainer: {
     flexGrow: 0,
     paddingBottom: 10,

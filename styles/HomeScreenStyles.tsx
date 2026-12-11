@@ -5,14 +5,17 @@ export const HomeScreenStyles = StyleSheet.create({
   backgroundImage: {
     flex: 1,
   },
-  container: {
+  scrollView: {
+    flex: 1,
     backgroundColor: UIConstants.SCREEN_OVERLAY,
+    borderWidth: 4,
+    borderColor: UIConstants.SCREEN_BORDER_COLOR,
+  },
+  container: {
     alignItems: 'center',
     justifyContent: 'center',
     padding: UIConstants.PADDING,
     flex: 1,
-    borderWidth: 4,
-    borderColor: UIConstants.SCREEN_BORDER_COLOR,
   },
   scrollContainer: {
     flexGrow: 1,

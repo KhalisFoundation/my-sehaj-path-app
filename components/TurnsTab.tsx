@@ -49,6 +49,8 @@ import {
 type DeleteScope = 'OCCURRENCE' | 'THIS_AND_FUTURE';
 
 interface Props {
+  initialStartsAt?: string;
+  notificationTapAt?: number;
   sehajPathId: string;
   onBookSlot: (startsAt?: Date) => void;
   onFollow?: () => void;
@@ -221,6 +223,8 @@ export const visibleSlotsForDay = (slots: SehajPathSlot[], day: Date): VisibleSl
 };
 
 export const TurnsTab = ({
+  initialStartsAt,
+  notificationTapAt,
   sehajPathId,
   onBookSlot,
   onFollow,
@@ -232,7 +236,9 @@ export const TurnsTab = ({
   members = [],
   avatarUriFor,
 }: Props) => {
-  const [day, setDay] = useState(() => startOfLocalDay(new Date()));
+  const [day, setDay] = useState(() =>
+    startOfLocalDay(initialStartsAt ? new Date(initialStartsAt) : new Date())
+  );
   const account = useAppSelector((state) => state.auth.email ?? 'guest');
   const planKey = useMemo(() => {
     const { from, to } = planWindowFor(day);
@@ -248,6 +254,14 @@ export const TurnsTab = ({
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
   const [requestedScrollAt, setRequestedScrollAt] = useState<Date | null>(null);
+  useEffect(() => {
+    if (!initialStartsAt || !Number.isFinite(Date.parse(initialStartsAt))) {
+      return;
+    }
+    const startsAt = new Date(initialStartsAt);
+    setDay(startOfLocalDay(startsAt));
+    setRequestedScrollAt(startsAt);
+  }, [initialStartsAt, notificationTapAt]);
   const [selectedSlot, setSelectedSlot] = useState<SehajPathSlot | null>(null);
   const [deletingSlotId, setDeletingSlotId] = useState<string | null>(null);
   const [takingTurnId, setTakingTurnId] = useState<string | null>(null);

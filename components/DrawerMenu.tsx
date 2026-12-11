@@ -149,6 +149,10 @@ const DrawerMenuComponent = ({
    * account's paths remain would expose that account's data in guest mode.
    */
   const performLogout = async () => {
+    if (!store.getState().network.isOnline && !isFullyBackedUp(store)) {
+      showOfflineBeforeLogoutAlert();
+      return;
+    }
     setIsLoggingOut(true);
     try {
       if (!(await clearLocalDataForLogout(store))) {
@@ -232,6 +236,10 @@ const DrawerMenuComponent = ({
     // this is reachable through ordinary use — reading offline, a failed sync,
     // or logging out before the outbox drains.
     if (!isFullyBackedUp(store)) {
+      if (!store.getState().network.isOnline) {
+        showOfflineBeforeLogoutAlert();
+        return;
+      }
       // How often real users actually hit this gate is the question that decides
       // whether the whole prompt earns its place — and pairs with the
       // 'Sync before logout' event below to show how many finish the sync

@@ -28,8 +28,9 @@ const eventKey = (event: PushTapEvent): string => {
     event.type ?? '',
     event.data.title ?? '',
     event.data.body ?? '',
+    event.data.startsAt ?? '',
   ].join('|');
-  return contentKey !== '|||' ? contentKey : event.id ?? 'notification-without-content';
+  return contentKey !== '||||' ? contentKey : event.id ?? 'notification-without-content';
 };
 
 const pruneRecentEvents = (now: number): void => {
