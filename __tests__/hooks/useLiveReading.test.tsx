@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
+import { AppState, type AppStateStatus } from 'react-native';
 import { useLiveReading, type LiveReadingRole } from '../../hooks/useLiveReading';
 import type { LivePosition } from '../../store/liveSession';
 import { connectLive } from '../../store/liveSession';
@@ -8,11 +9,18 @@ jest.mock('../../store/liveSession', () => ({ connectLive: jest.fn() }));
 
 const connectLiveMock = connectLive as jest.MockedFunction<typeof connectLive>;
 
-let handle: { close: jest.Mock; sendPosition: jest.Mock; sendSettings: jest.Mock };
+let handle: {
+  close: jest.Mock;
+  sendPosition: jest.Mock;
+  sendSettings: jest.Mock;
+  sendPresence: jest.Mock;
+};
 let listeners: Parameters<typeof connectLive>[0];
 
 /** The reader name the hook last returned, for assertions. */
 let latestReaderLabel: string | null = null;
+/** The presence reporters the hook last returned. */
+let presence: { reportAway: () => void; reportBack: () => void } | null = null;
 
 const Probe = ({
   live,
@@ -48,6 +56,7 @@ const Probe = ({
     settings,
   });
   latestReaderLabel = result.readerLabel;
+  presence = { reportAway: result.reportAway, reportBack: result.reportBack };
   return null;
 };
 
@@ -75,7 +84,12 @@ const baseProps = (
 
 beforeEach(() => {
   jest.clearAllMocks();
-  handle = { close: jest.fn(), sendPosition: jest.fn(), sendSettings: jest.fn() };
+  handle = {
+    close: jest.fn(),
+    sendPosition: jest.fn(),
+    sendSettings: jest.fn(),
+    sendPresence: jest.fn(),
+  };
   connectLiveMock.mockImplementation((options) => {
     listeners = options;
     return Promise.resolve(handle as never);
@@ -303,5 +317,63 @@ describe('sharing how the text is laid out', () => {
     });
     // The reader owns these; applying an echo would fight their own controls.
     expect(onSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('telling followers the reader stepped away', () => {
+  let appStateListener: ((state: AppStateStatus) => void) | undefined;
+
+  beforeEach(() => {
+    appStateListener = undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListener = listener as (state: AppStateStatus) => void;
+      return { remove: jest.fn() } as never;
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const mountReader = () => mount(baseProps({ sehajPathId: 'p1', driving: true }));
+
+  it('says away for Progress/Streaks and back when the reader refocuses', async () => {
+    await mountReader();
+    handle.sendPresence.mockClear();
+
+    act(() => presence!.reportAway());
+    act(() => presence!.reportBack());
+
+    expect(handle.sendPresence.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('does not say back on an ordinary focus with no away before it', async () => {
+    await mountReader();
+    handle.sendPresence.mockClear();
+
+    act(() => presence!.reportBack());
+
+    expect(handle.sendPresence).not.toHaveBeenCalled();
+  });
+
+  it('says away when the app goes to the background and back when it returns', async () => {
+    await mountReader();
+    handle.sendPresence.mockClear();
+
+    act(() => appStateListener!('background'));
+    act(() => appStateListener!('active'));
+
+    expect(handle.sendPresence.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('stays away when the app returns while Progress/Streaks is still open', async () => {
+    await mountReader();
+    act(() => presence!.reportAway());
+    handle.sendPresence.mockClear();
+
+    act(() => appStateListener!('background'));
+    act(() => appStateListener!('active'));
+
+    expect(handle.sendPresence.mock.calls).toEqual([[true]]);
   });
 });

@@ -8257,6 +8257,11 @@
             "maxLength": 80,
             "example": "sehaj-path-turn-updated"
           },
+          "startsAt": {
+            "type": "string",
+            "description": "Original turn start for notification navigation; older apps ignore it.",
+            "format": "date-time"
+          },
           "pathName": {
             "type": "string",
             "description": "Display name of the Sehaj Path involved in a path-specific notification.\nKept as data so iOS tap handling does not need to parse notification copy.",

@@ -1,6 +1,17 @@
-import { getActiveSliderPage, getSliderIndicators } from '../../components/Slider';
+import {
+  getActiveSliderPage,
+  getSliderIndicators,
+  getSliderDotPositions,
+} from '../../components/Slider';
 
 describe('Slider page indicator', () => {
+  it('accounts for the narrower leading ellipsis', () => {
+    expect(getSliderDotPositions(['ellipsis', 3, 4, 5])).toEqual([
+      { page: 3, position: 16 },
+      { page: 4, position: 36 },
+      { page: 5, position: 56 },
+    ]);
+  });
   it('activates the final dot when the final partial page reaches the end', () => {
     // Six cards, two per page. At the end, the actual offset can be a little
     // beyond two nominal page widths because of the remaining partial content.

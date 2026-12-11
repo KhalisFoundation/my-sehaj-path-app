@@ -1,4 +1,5 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import { TouchableOpacity, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Constants } from '@constants';
@@ -10,19 +11,36 @@ import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { dismissSignInPopup } from '../store/slices/syncSlice';
 import { Dialog } from './Dialog';
 
+interface SignInPopupProps {
+  /** Another Modal (the drawer) still owns the screen; wait until it is gone. */
+  blocked?: boolean;
+}
+
 /**
  * Signed-out "log in to save your progress" popup. Shown once after a fresh
  * install and again after each logout (re-armed on logout). Both choices mark it
  * dismissed so it won't nag until the next logout.
  */
-const SignInPopupComponent = () => {
+const SignInPopupComponent = ({ blocked = false }: SignInPopupProps) => {
   const dispatch = useAppDispatch();
   const status = useAppSelector((state) => state.auth.status);
   const checked = useAppSelector((state) => state.sync.signInPopupChecked);
   const dismissed = useAppSelector((state) => state.sync.signInPopupDismissed);
   const sessionExpired = useAppSelector((state) => state.sync.sessionExpired);
 
-  const isVisible = status === 'signedOut' && checked && !dismissed && !sessionExpired;
+  const focused = useIsFocused();
+  const eligible =
+    !blocked && focused && status === 'signedOut' && checked && !dismissed && !sessionExpired;
+  const [delayElapsed, setDelayElapsed] = useState(false);
+  useEffect(() => {
+    setDelayElapsed(false);
+    if (!eligible) {
+      return;
+    }
+    const timer = setTimeout(() => setDelayElapsed(true), 1000);
+    return () => clearTimeout(timer);
+  }, [eligible]);
+  const isVisible = eligible && delayElapsed;
 
   const dismiss = useCallback(() => {
     dispatch(dismissSignInPopup());

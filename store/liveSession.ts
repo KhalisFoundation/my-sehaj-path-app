@@ -161,6 +161,12 @@ export interface LiveOptions {
 
 export interface LiveHandle {
   /**
+   * The reader stepped away (Progress/Streaks, or backgrounded) or came back.
+   * Reuses the existing event names: the server waits a minute before telling
+   * followers `reader-left`, and older servers simply ignore these.
+   */
+  sendPresence?: (away: boolean) => void;
+  /**
    * Tell followers how the text is laid out. Ignored by the server unless this
    * device holds the turn, so it is safe to call unconditionally.
    *
@@ -303,12 +309,21 @@ export const connectLive = async (options: LiveOptions): Promise<LiveHandle> => 
   let driving = false;
 
   let closed = false;
+  /** Whether the reader last said they stepped away; resent on every `joined`. */
+  let away = false;
   let pending: Omit<LivePosition, 'sequence'> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   socket.on(
     'joined',
     (payload: { live: LiveSnapshot | null; layout?: LiveReadingSettings | null }) => {
+      // The server knows which socket is reading only once it sends `joined`,
+      // and ignores an "away" that arrives earlier. Say it again now, so a
+      // reader who reconnects while still on Progress/Streaks or in the
+      // background is still announced. A repeat is ignored by the server.
+      if (away && !closed) {
+        socket.emit('reader-left');
+      }
       // The reader's layout as it stands right now. A follower arriving mid-turn
       // missed the broadcast, and the reader has no reason to send it again —
       // they may not touch a switch for the rest of the reading.
@@ -478,6 +493,12 @@ export const connectLive = async (options: LiveOptions): Promise<LiveHandle> => 
   };
 
   return {
+    sendPresence: (nowAway) => {
+      away = nowAway;
+      if (!closed) {
+        socket.emit(nowAway ? 'reader-left' : 'reader-rejoined');
+      }
+    },
     sendSettings: (settings) => {
       if (!closed) {
         socket.emit('reading-settings', settings);

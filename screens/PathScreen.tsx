@@ -39,7 +39,7 @@ import { onScreenBlur, setActiveReaderPath } from '../store/syncLifecycle';
 import { PathReader, PathNavigation, PathSelectionProvider, PathScreenOverlays } from '@components';
 import { RootStackParamList } from '../App';
 import { useScreenAnalytics } from '@hooks';
-import { ErrorConstants, Routes, EDGES_ALL_SIDES, PATH_DATA } from '@constants';
+import { ErrorConstants, Routes, EDGES_ALL_SIDES, PATH_DATA, UIConstants } from '@constants';
 import {
   followUpToGroupSave,
   getDurableSavedVerseId,
@@ -114,7 +114,8 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
   const firstVisibleVerseId = useRef<number>(0);
   const explicitSaveForSession = useRef<{ angNumber: number; verseId: number } | null>(null);
   const scrollRef = useRef<ScrollViewInstance | null>(null);
-  const alertIndicator = useRef<React.ReactNode | undefined>(undefined);
+  const [loadingContent, setLoadingContent] = useState(false);
+  const contentRequestId = useRef(0);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fadeAnim = useRef(new Animated.Value(1));
   const [readerContentHeight, setReaderContentHeight] = useState<number>(0);
@@ -179,10 +180,23 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
 
   const fetchFromBaniDB = useCallback(
     async (angNumber: number, options?: { isInitialLoad?: boolean }) => {
-      alertIndicator.current = <ActivityIndicator size={'large'} color={'#000'} />;
+      const requestId = ++contentRequestId.current;
+      const showLoader = () => {
+        if (requestId === contentRequestId.current) {
+          setLoadingContent(true);
+        }
+      };
+      const loaderTimer = setTimeout(showLoader, 300);
       setReaderContentHeight(0);
-      const pathFromBaniDB = await getAngContent(angNumber);
-      alertIndicator.current = undefined;
+      const pathFromBaniDB = await getAngContent(angNumber, showLoader).finally(() => {
+        clearTimeout(loaderTimer);
+        if (requestId === contentRequestId.current) {
+          setLoadingContent(false);
+        }
+      });
+      if (requestId !== contentRequestId.current) {
+        return false;
+      }
       if (pathFromBaniDB.success === false) {
         // Local DB was missing or unreadable, and the API fallback failed.
         // Only this fallback path needs a connectivity check.
@@ -929,6 +943,8 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
     leaveAfterReading,
     readerLabel: liveReaderLabel,
     readerLeftNoticeOpen,
+    reportAway,
+    reportBack,
     readerNotice,
     takeoverInProgress,
     readerRejoined,
@@ -1025,6 +1041,20 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       // Settings is a round trip and does not leave the reader. Every other
       // drawer destination leaves an active shared turn, so force the Finish
       // sheet instead of offering the personal-path save/discard prompt.
+      const viewingProgress = targetRoute === 'Progress' || targetRoute === 'Streaks';
+      // The reader stays open underneath, so its live connection stays open and
+      // the reading is never ended by a disconnect, booked or not. Followers are
+      // told the reader stepped away; "Back to path" returns to this screen.
+      if (live?.driving && viewingProgress) {
+        runAfterDrawerClosed(() => {
+          reportAway?.();
+          navigation.push(Routes.Continue, {
+            pathId: route.params.pathId,
+            initialTab: targetRoute === 'Progress' ? 'progress' : 'streak',
+          });
+        });
+        return;
+      }
       if (live?.driving && targetRoute !== Routes.Setting) {
         runAfterDrawerClosed(requestExit);
         return;
@@ -1040,7 +1070,16 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
         destinationLabels[targetRoute] ?? 'that screen'
       );
     },
-    [confirmBeforeLeaving, handleDrawerNavigate, live?.driving, requestExit, runAfterDrawerClosed]
+    [
+      confirmBeforeLeaving,
+      handleDrawerNavigate,
+      live?.driving,
+      navigation,
+      route.params.pathId,
+      reportAway,
+      requestExit,
+      runAfterDrawerClosed,
+    ]
   );
 
   const handleAngsRightArrow = useCallback(() => {
@@ -1348,6 +1387,8 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
       // Re-arm the leave checkpoint: returning to the reader (e.g. back from
       // Settings) must be able to checkpoint again when the user leaves next.
       leaveCheckpointDone.current = false;
+      // Back from Progress/Streaks: followers close their "stepped away" notice.
+      reportBack?.();
       const subscription = AppState.addEventListener('change', (state) => {
         if (state === 'inactive' || state === 'background') {
           checkpointScrollBeforeBackground();
@@ -1357,7 +1398,7 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
         setActiveReaderPath(null);
         subscription.remove();
       };
-    }, [route.params.pathId, checkpointScrollBeforeBackground])
+    }, [route.params.pathId, checkpointScrollBeforeBackground, reportBack])
   );
 
   useEffect(() => {
@@ -1430,7 +1471,11 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
           </PathSelectionProvider>
         </ReaderFontSizeOverride.Provider>
         <PathScreenOverlays
-          alertIndicator={alertIndicator.current}
+          alertIndicator={
+            loadingContent ? (
+              <ActivityIndicator size="large" color={UIConstants.PRIMARY_COLOR} />
+            ) : undefined
+          }
           isSaving={isSaving}
           found={found}
           isFollowing={isFollowing}

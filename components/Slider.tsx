@@ -1,13 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  View,
-  FlatList,
-  Animated,
-  LayoutAnimation,
-  StyleProp,
-  ViewStyle,
-  useWindowDimensions,
-} from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Animated, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
 import { AppText as Text } from './AppText';
 import { SliderStyles } from '@styles';
 
@@ -33,6 +25,14 @@ export const getActiveSliderPage = (
 };
 
 export type SliderIndicator = number | 'ellipsis';
+export const getSliderDotPositions = (indicators: SliderIndicator[]) => {
+  let offset = 0;
+  return indicators.flatMap((indicator) => {
+    const position = offset;
+    offset += (indicator === 'ellipsis' ? 8 : 12) + 8;
+    return typeof indicator === 'number' ? [{ page: indicator, position }] : [];
+  });
+};
 const VISIBLE_PAGE_INDICATORS = 6; // active dot + up to five inactive dots
 
 /** Keep a large carousel indicator readable without losing its position cue. */
@@ -65,37 +65,24 @@ export const Slider = ({
 }: Props) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const activeIndexRef = useRef(0);
-  const previousActiveIndex = useRef(0);
   const { width } = useWindowDimensions();
-  const activeDotScale = useRef(new Animated.Value(1)).current;
+  const scrollX = useRef(new Animated.Value(0)).current;
   const cardwidthOfCard = widthOfCard;
   const gap = 16;
   const scrollInterval = cardwidthOfCard + gap;
   const viewPortCards = Math.max(1, Math.floor(width / scrollInterval));
   const totalPages = Math.ceil(arrayOfCards.length / viewPortCards);
   const pageWidth = viewPortCards * scrollInterval;
-
-  useEffect(() => {
-    const changed = activeIndex !== previousActiveIndex.current;
-    previousActiveIndex.current = activeIndex;
-    if (!changed) {
-      return;
-    }
-
-    activeDotScale.stopAnimation();
-    activeDotScale.setValue(0.78);
-
-    Animated.sequence([
-      Animated.timing(activeDotScale, { toValue: 1.18, duration: 110, useNativeDriver: true }),
-      Animated.spring(activeDotScale, {
-        toValue: 1,
-        damping: 14,
-        stiffness: 220,
-        mass: 0.55,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [activeDotScale, activeIndex]);
+  const indicators = getSliderIndicators(activeIndex, totalPages);
+  const pagePositions = getSliderDotPositions(indicators);
+  let activeDotPosition: number | Animated.AnimatedInterpolation<number> = 0;
+  if (pagePositions.length > 1) {
+    activeDotPosition = scrollX.interpolate({
+      inputRange: pagePositions.map(({ page }) => page * pageWidth),
+      outputRange: pagePositions.map(({ position }) => position),
+      extrapolate: 'clamp',
+    });
+  }
 
   const updateActivePage = (offsetX: number) => {
     const nextIndex = getActiveSliderPage(offsetX, pageWidth, totalPages);
@@ -103,26 +90,18 @@ export const Slider = ({
       return;
     }
     activeIndexRef.current = nextIndex;
-    LayoutAnimation.configureNext({
-      duration: 240,
-      update: { type: LayoutAnimation.Types.easeInEaseOut },
-      create: { type: LayoutAnimation.Types.easeInEaseOut, property: 'opacity' },
-      delete: { type: LayoutAnimation.Types.easeInEaseOut, property: 'opacity' },
-    });
     setActiveIndex(nextIndex);
-  };
-
-  const handleScroll = (event: { nativeEvent: { contentOffset: { x: number } } }) => {
-    updateActivePage(event.nativeEvent.contentOffset.x);
   };
 
   return (
     <>
-      <FlatList
+      <Animated.FlatList
         data={arrayOfCards}
         horizontal
         showsHorizontalScrollIndicator={false}
-        onScroll={handleScroll}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+          useNativeDriver: true,
+        })}
         scrollEventThrottle={16}
         snapToInterval={pageWidth}
         snapToAlignment="start"
@@ -134,32 +113,32 @@ export const Slider = ({
       />
 
       <View style={[SliderStyles.indicatorContainer, dotsContainerStyle]}>
-        {dotsIndicator &&
-          getSliderIndicators(activeIndex, totalPages).map((indicator, index) => {
-            if (indicator === 'ellipsis') {
+        <View style={SliderStyles.indicatorTrack}>
+          {dotsIndicator &&
+            indicators.map((indicator, index) => {
+              if (indicator === 'ellipsis') {
+                return (
+                  <Text key={`ellipsis-${index}`} style={SliderStyles.ellipsis}>
+                    …
+                  </Text>
+                );
+              }
               return (
-                <Text key={`ellipsis-${index}`} style={SliderStyles.ellipsis}>
-                  …
-                </Text>
+                <View key={indicator} style={SliderStyles.dotSlot}>
+                  <View style={[SliderStyles.dots, dotStyle, SliderStyles.inactiveDot]} />
+                </View>
               );
-            }
-            const isActive = activeIndex === indicator;
-            const Dot = isActive ? Animated.View : View;
-            let stateStyle = SliderStyles.inactiveDot;
-            let animationStyle;
-            if (isActive) {
-              stateStyle = SliderStyles.activeDot;
-              animationStyle = {
-                transform: [{ scale: activeDotScale }],
-              };
-            }
-            return (
-              <Dot
-                key={indicator}
-                style={[SliderStyles.dots, dotStyle, stateStyle, animationStyle]}
-              />
-            );
-          })}
+            })}
+          {dotsIndicator && totalPages > 0 ? (
+            <Animated.View
+              style={[
+                SliderStyles.activeDot,
+                SliderStyles.movingDot,
+                { transform: [{ translateX: activeDotPosition }] },
+              ]}
+            />
+          ) : null}
+        </View>
       </View>
     </>
   );

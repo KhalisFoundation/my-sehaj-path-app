@@ -67,6 +67,7 @@ describe("Continue's back button", () => {
   });
 
   it('never reopens a turn this device was driving', () => {
+    // A reader's Progress/Streaks keeps the reader open underneath instead.
     expect(
       continueBackTarget({
         isFromPath: false,

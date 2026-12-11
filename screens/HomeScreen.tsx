@@ -44,6 +44,12 @@ type HomeProps = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
 export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
   const [isDrawerVisible, setIsDrawerVisible] = useState<boolean>(false);
+  // True from opening the drawer until its native window is really gone.
+  // Logging out re-arms the login popup while the drawer (and the logout
+  // browser) still own the screen; iOS silently drops a Modal presented then,
+  // so the popup never appeared after logout.
+  const [isDrawerOnScreen, setIsDrawerOnScreen] = useState(false);
+  const handleDrawerClosed = useCallback(() => setIsDrawerOnScreen(false), []);
   const [refreshing, setRefreshing] = useState(false);
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const scrollOffsetY = useRef(0);
@@ -226,7 +232,7 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
   return (
     <SafeAreaView style={SafeAreaStyle.safeAreaView} edges={EDGES_ALL_SIDES}>
       <SyncPopup mode="unowned" />
-      <SignInPopup />
+      <SignInPopup blocked={isDrawerVisible || isDrawerOnScreen} />
       <SyncUnavailablePopup />
       <PathMembershipRemovalDialog
         visible={showMembershipRemovalDialog}
@@ -241,7 +247,10 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
       >
         <TouchableOpacity
           style={HomeScreenStyles.menuButton}
-          onPress={() => setIsDrawerVisible(true)}
+          onPress={() => {
+            setIsDrawerOnScreen(true);
+            setIsDrawerVisible(true);
+          }}
           accessibilityLabel="Menu"
           accessibilityRole="button"
           hitSlop={12}
@@ -321,6 +330,7 @@ export const HomeScreen = React.memo(({ navigation, route }: HomeProps) => {
         <DrawerMenu
           isVisible={isDrawerVisible}
           onClose={handleCloseDrawer}
+          onClosed={handleDrawerClosed}
           onNavigate={handleDrawerNavigate}
           currentRoute={Routes.Home}
           showOnlyHomeItems={true}

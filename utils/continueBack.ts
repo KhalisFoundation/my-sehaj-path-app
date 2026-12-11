@@ -19,7 +19,7 @@ export type ContinueBackTarget =
  *
  * A follower is reopened only while that same reading is still live; reopening
  * a finished session would show a page that never moves. A turn this device was
- * driving is never reopened from here.
+ * driving is never reopened from here: it stays open underneath instead.
  */
 export const continueBackTarget = ({
   isFromPath,

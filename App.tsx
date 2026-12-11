@@ -83,6 +83,7 @@ export type RootStackParamList = {
     initialTab?: 'progress' | 'streak' | 'turns' | 'members';
     /** Changes on every notification tap so an already-mounted route reacts. */
     notificationTapAt?: number;
+    turnStartsAt?: string;
     /**
      * Set when the reader was closed to show Progress or Streaks from its menu.
      * Continue then offers "Go to path", reopening the reader as it was opened.
@@ -210,6 +211,21 @@ const PushTapRouter = ({ navigationReady }: { navigationReady: boolean }) => {
   useEffect(
     () =>
       subscribePushTap((event) => {
+        if (event.type === 'sehaj-path-deleted') {
+          if (
+            !navigationReady ||
+            !pushNavigationRef.isReady() ||
+            pushNavigationRef.getCurrentRoute()?.name === Routes.Splash
+          ) {
+            return false;
+          }
+          const match = groupIds.find(([groupId]) => groupId === event.pathId);
+          if (match) {
+            store.dispatch(removePathAndSyncState({ pathId: match[1] }));
+          }
+          pushNavigationRef.navigate(Routes.Home, { pathDeleted: true });
+          return true;
+        }
         if (isPathMembershipRemovedNotificationType(event.type)) {
           if (
             !navigationReady ||
@@ -258,7 +274,13 @@ const PushTapRouter = ({ navigationReady }: { navigationReady: boolean }) => {
         // Refresh an already-visible Turns tab before deciding whether the
         // notification also needs to navigate. A newly opened tab fetches its
         // own plan on mount.
-        notifyPlanRefresh(event.pathId);
+        const rawStart =
+          event.data.startsAt ?? event.data.occurrenceStartsAt ?? event.data.turnStartsAt;
+        const turnStartsAt =
+          typeof rawStart === 'string' && Number.isFinite(Date.parse(rawStart))
+            ? new Date(rawStart).toISOString()
+            : undefined;
+        notifyPlanRefresh(event.pathId, turnStartsAt ? new Date(turnStartsAt) : undefined);
         trackEvent('Notification', 'open', event.type ?? 'turn notification');
         const current = pushNavigationRef.getCurrentRoute();
         if (current?.name === Routes.Continue && current.params?.pathId === pathId) {
@@ -266,12 +288,18 @@ const PushTapRouter = ({ navigationReady }: { navigationReady: boolean }) => {
           // already mounted. Updating params directly is reliable on a
           // singleTask activity; navigating to the same route can be treated
           // as a no-op by the native stack.
-          pushNavigationRef.setParams({ initialTab: 'turns', notificationTapAt: Date.now() });
+          pushNavigationRef.setParams({
+            initialTab: 'turns',
+            notificationTapAt: Date.now(),
+            turnStartsAt,
+          });
         } else {
           pushNavigationRef.navigate(Routes.Continue, {
             pathId,
             sehajPathId: event.pathId,
             initialTab: 'turns',
+            turnStartsAt,
+            notificationTapAt: Date.now(),
           });
         }
         return true;

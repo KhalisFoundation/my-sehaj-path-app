@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   connectLive,
   type LiveHandle,
@@ -135,6 +136,8 @@ export const useLiveReading = ({
   }, [onReadingEnded]);
 
   const readerLeftRef = useRef(onReaderLeft);
+  /** True while the reader has Progress/Streaks open over the reader screen. */
+  const onOtherScreenRef = useRef(false);
   useEffect(() => {
     readerLeftRef.current = onReaderLeft;
   }, [onReaderLeft]);
@@ -196,7 +199,7 @@ export const useLiveReading = ({
   positionRef.current = { pathAng, centerVerseId, scrollOffset, firstVisibleVerseId };
 
   const send = useCallback(() => {
-    if (!driving || !handle.current) {
+    if (!driving || !handle.current || AppState.currentState === 'background') {
       return;
     }
     const at = positionRef.current;
@@ -338,6 +341,9 @@ export const useLiveReading = ({
           return;
         }
         handle.current = opened;
+        if (driving) {
+          opened.sendPresence?.(AppState.currentState === 'background' || onOtherScreenRef.current);
+        }
         // The opening position, now that there is something to send it on.
         send();
         // And the layout: a reader who never touches a setting mid-turn would
@@ -402,5 +408,32 @@ export const useLiveReading = ({
     return () => clearInterval(heartbeat);
   }, [connection, driving, send]);
 
-  return { connection, readerLabel, reportNow: send };
+  /** The reader opened Progress/Streaks over the reader: still away until it refocuses. */
+  const reportAway = useCallback(() => {
+    onOtherScreenRef.current = true;
+    handle.current?.sendPresence?.(true);
+  }, []);
+  /** The reader screen is focused again. Says "back" only after a reportAway. */
+  const reportBack = useCallback(() => {
+    if (!onOtherScreenRef.current) {
+      return;
+    }
+    onOtherScreenRef.current = false;
+    handle.current?.sendPresence?.(false);
+  }, []);
+  useEffect(() => {
+    if (!live?.driving) {
+      return;
+    }
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        handle.current?.sendPresence?.(true);
+      } else if (state === 'active' && !onOtherScreenRef.current) {
+        // Reopening the app on Progress/Streaks is not "back" yet.
+        handle.current?.sendPresence?.(false);
+      }
+    });
+    return () => subscription.remove();
+  }, [live?.driving]);
+  return { connection, readerLabel, reportNow: send, reportAway, reportBack };
 };

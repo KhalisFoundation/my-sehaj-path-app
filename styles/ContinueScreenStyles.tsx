@@ -327,8 +327,6 @@ export const ContinueScreenStyles = StyleSheet.create({
   streakIcon: {
     width: 72,
     height: 72,
-    position: 'relative',
-    right: 20,
     shadowColor: '#EEEFAD4D',
     shadowOffset: {
       width: 0,

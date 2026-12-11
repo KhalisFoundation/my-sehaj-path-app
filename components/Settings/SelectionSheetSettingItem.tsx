@@ -154,6 +154,7 @@ export const SelectionSheetSettingItem = <T,>({
               <AppText style={SelectionSheetSettingItemStyles.sheetTitle}>{overlayTitle}</AppText>
             </View>
             <ScrollView
+              keyboardShouldPersistTaps="handled"
               style={SelectionSheetSettingItemStyles.optionsScroll}
               showsVerticalScrollIndicator={false}
             >
