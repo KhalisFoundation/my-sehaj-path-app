@@ -1,4 +1,4 @@
-import { continueBackTarget } from '../../utils/continueBack';
+import { continueBackTarget, isOwnLiveReader } from '../../utils/continueBack';
 
 const follower = {
   sehajPathId: 'group-1',
@@ -76,5 +76,23 @@ describe("Continue's back button", () => {
         liveSessionId: 'session-1',
       })
     ).toEqual({ kind: 'home' });
+  });
+});
+
+describe('isOwnLiveReader', () => {
+  const live = { sehajPathId: 'group-1', driving: true, sessionId: 'session-1' };
+
+  it("is this device's live reading of the same path", () => {
+    expect(isOwnLiveReader({ name: 'Path', params: { pathId: 7, live } }, 7)).toBe(true);
+  });
+
+  it('is not a follower, another path, a personal reading or another screen', () => {
+    expect(
+      isOwnLiveReader({ name: 'Path', params: { pathId: 7, live: { ...live, driving: false } } }, 7)
+    ).toBe(false);
+    expect(isOwnLiveReader({ name: 'Path', params: { pathId: 8, live } }, 7)).toBe(false);
+    expect(isOwnLiveReader({ name: 'Path', params: { pathId: 7 } }, 7)).toBe(false);
+    expect(isOwnLiveReader({ name: 'Home' }, 7)).toBe(false);
+    expect(isOwnLiveReader(undefined, 7)).toBe(false);
   });
 });

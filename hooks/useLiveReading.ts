@@ -199,7 +199,16 @@ export const useLiveReading = ({
   positionRef.current = { pathAng, centerVerseId, scrollOffset, firstVisibleVerseId };
 
   const send = useCallback(() => {
-    if (!driving || !handle.current || AppState.currentState === 'background') {
+    // Not while another screen is over the reader (Progress/Streaks): the page
+    // cannot move then, and if a second reader was ever opened on top, this
+    // covered one kept sending its old spot every 5 seconds against the new
+    // one's, so followers jumped up and down between the two.
+    if (
+      !driving ||
+      !handle.current ||
+      AppState.currentState === 'background' ||
+      onOtherScreenRef.current
+    ) {
       return;
     }
     const at = positionRef.current;
@@ -400,7 +409,9 @@ export const useLiveReading = ({
 
     const heartbeat = setInterval(() => {
       send();
-      if (handle.current && layoutRef.current) {
+      // Same as positions: a covered reader's layout could differ from the
+      // open one's and flip followers' text back and forth.
+      if (handle.current && layoutRef.current && !onOtherScreenRef.current) {
         handle.current.sendSettings(layoutRef.current);
       }
     }, LIVE_STATE_HEARTBEAT_MS);
@@ -420,7 +431,9 @@ export const useLiveReading = ({
     }
     onOtherScreenRef.current = false;
     handle.current?.sendPresence?.(false);
-  }, []);
+    // Followers get the current spot at once rather than on the next beat.
+    send();
+  }, [send]);
   useEffect(() => {
     if (!live?.driving) {
       return;

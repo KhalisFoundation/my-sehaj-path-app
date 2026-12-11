@@ -94,7 +94,7 @@ import {
   isAfter,
   parseLegacyPathDate,
 } from '../utils/dateTime';
-import { continueBackTarget } from '../utils/continueBack';
+import { continueBackTarget, isOwnLiveReader } from '../utils/continueBack';
 
 type ContinueProps = NativeStackScreenProps<RootStackParamList, 'Continue'>;
 
@@ -623,6 +623,11 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     matchedPath?.pathName || pathState.pathName || pathState.pathData?.pathName || '';
   const previousRoute = useNavigationState((state) => state.routes[state.index - 1]?.name);
   const isFromPath = previousRoute === Routes.Path;
+  // This device's own live reading of this path, still open under Continue
+  // (the reader opened Progress/Streaks from its menu).
+  const drivingReaderUnderneath = useNavigationState((state) =>
+    isOwnLiveReader(state.routes[state.index - 1], pathId)
+  );
 
   const handleStreakUpdate = useCallback((newStreakValue: number | null) => {
     setUiState((prev) => ({ ...prev, streakValue: newStreakValue }));
@@ -1216,6 +1221,15 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
    * group.
    */
   const handleContinue = useCallback(async () => {
+    // Go back to the reading that is already open underneath. Pushing a second
+    // reader opened a second live connection while the first one still said
+    // the reader was away, so followers kept "Reader has left" for good.
+    // Going back refocuses it, which tells them the reader is back.
+    if (drivingReaderUnderneath) {
+      trackEvent('Reading', 'click', 'back to own live reading');
+      navigation.goBack();
+      return;
+    }
     if (!sehajPathId) {
       trackEvent('Reading', 'click', 'start personal reading');
       navigation.push('Path', { pathId });
@@ -1422,7 +1436,16 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     }
 
     Alert.alert(Constants.READER_START_ERROR_TITLE, started.message);
-  }, [navigation, pathId, sehajPathId, joining, members, readAlongAvailable, ownLiveSession]);
+  }, [
+    drivingReaderUnderneath,
+    navigation,
+    pathId,
+    sehajPathId,
+    joining,
+    members,
+    readAlongAvailable,
+    ownLiveSession,
+  ]);
 
   const handleLoginRequired = useCallback(() => {
     setSignInPrompt({

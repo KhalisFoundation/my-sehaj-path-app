@@ -293,6 +293,35 @@ describe('sharing how the text is laid out', () => {
     jest.useRealTimers();
   });
 
+  it('a covered reader sends nothing on the beat, and its spot at once when back', async () => {
+    jest.useFakeTimers();
+    const tree = await mount(baseProps({ sehajPathId: 'p1', driving: true }, { settings: layout }));
+    await act(async () => {
+      listeners.onJoined(null);
+    });
+    act(() => presence!.reportAway());
+    handle.sendPosition.mockClear();
+    handle.sendSettings.mockClear();
+
+    // Progress (or a second reader) is over it: its old spot must not compete.
+    act(() => {
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(handle.sendPosition).not.toHaveBeenCalled();
+    expect(handle.sendSettings).not.toHaveBeenCalled();
+
+    act(() => presence!.reportBack());
+    expect(handle.sendPosition).toHaveBeenCalledTimes(1);
+    act(() => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(handle.sendPosition).toHaveBeenCalledTimes(2);
+    expect(handle.sendSettings).toHaveBeenCalledWith(layout);
+
+    await act(async () => tree.unmount());
+    jest.useRealTimers();
+  });
+
   it('sends nothing while following — the reader is the source', async () => {
     await mount(baseProps({ sehajPathId: 'p1', driving: false }, { settings: layout }));
     expect(handle.sendSettings).not.toHaveBeenCalled();
