@@ -1,5 +1,13 @@
-import React from 'react';
-import { ActivityIndicator, Modal, Pressable, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Modal,
+  Pressable,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { ModalBackdrop } from './ModalBackdrop';
 import { AppText as Text } from './AppText';
 import { FinishReadingSheetStyles as styles } from '@styles';
@@ -34,6 +42,8 @@ interface Props {
  * reading as "0 min" makes the whole summary look broken, and nobody reads for
  * zero minutes.
  */
+const FADE_MS = 160;
+
 const durationLabel = (startedAt: string | null | undefined): string | null => {
   if (!startedAt) {
     return null;
@@ -79,12 +89,50 @@ export const FinishReadingSheet = ({
   const duration = durationLabel(startedAt);
   const watching = finishedBy !== null;
 
+  // The Modal's own fade took the blur with it, and a blur fading out reads as
+  // a white veil over the reader for a moment after Cancel. So the fade is
+  // ours: the backdrop leaves at once on close, only the card fades, and the
+  // Modal stays up until that fade is done.
+  const [mounted, setMounted] = useState(visible);
+  // Starts hidden even when mounted open, so a sheet that appears with its
+  // screen (the follower's "has finished" notice) still fades in.
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+    }
+    const animation = Animated.timing(opacity, {
+      toValue: visible ? 1 : 0,
+      duration: FADE_MS,
+      useNativeDriver: true,
+    });
+    animation.start(({ finished }) => {
+      if (finished && !visible) {
+        setMounted(false);
+      }
+    });
+    return () => animation.stop();
+  }, [opacity, visible]);
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel="Close">
-        <ModalBackdrop />
-      </Pressable>
-      <View style={styles.centre} pointerEvents="box-none">
+    <Modal
+      visible={mounted}
+      transparent
+      animationType="none"
+      // Android back during the fade-out must not cancel a second time.
+      onRequestClose={visible ? onCancel : undefined}
+    >
+      {visible && (
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
+          <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel="Close">
+            <ModalBackdrop />
+          </Pressable>
+        </Animated.View>
+      )}
+      <Animated.View
+        style={[styles.centre, { opacity }]}
+        pointerEvents={visible ? 'box-none' : 'none'}
+      >
         <View style={styles.card}>
           <View style={styles.tick}>
             <Text style={styles.tickMark}>✓</Text>
@@ -131,7 +179,7 @@ export const FinishReadingSheet = ({
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 };

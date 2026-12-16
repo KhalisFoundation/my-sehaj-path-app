@@ -91,6 +91,8 @@ import {
   addLocalDays,
   asLocalDateTime as dayjs,
   differenceInMinutes,
+  formatUpcomingTurnDay,
+  formatTurnTimeRange,
   isAfter,
   parseLegacyPathDate,
 } from '../utils/dateTime';
@@ -230,7 +232,10 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   // Membership is refreshed in the background, so waiting for that request
   // made Continue briefly look like a personal path on every launch.
   // Home's hint counts only until this screen's own members load answers.
-  const otherMemberHint = knownOtherMember && !membersLoaded;
+  const cachedMemberCount = useAppSelector(
+    (state) => state.memberMetadata.byPathId[pathId]?.memberCount
+  );
+  const otherMemberHint = !membersLoaded && (knownOtherMember || (cachedMemberCount ?? 0) > 1);
   const isSharedPath =
     hasOtherMember || groupMetaShared === true || hasExplicitGroupRoute || otherMemberHint;
   // Turns is a group-only feature. Cached metadata can briefly say `shared`
@@ -387,28 +392,21 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
       setInviteStatus('none');
       return;
     }
-    setInviteStatus((current) => (current === 'active' ? current : 'unknown'));
-    const [active, storedState] = await Promise.all([
-      listActiveInvites(invitableId),
-      getStoredInviteState(invitableId),
-    ]);
+    // Keep whatever is showing while this re-checks. Opening the Members tab
+    // runs it again, and swapping Create link for a spinner on every tap
+    // flickered. The first load is already 'unknown', so it still spins.
+    const active = await listActiveInvites(invitableId);
     // A link can be created while an older status request is still in flight.
     // Never let that stale response hide the newly-created active link.
     if (requestVersion !== inviteStatusLoadVersionRef.current) {
       return;
     }
     if (active.ok) {
-      // A link saved by this admin is still a known active link even when the
-      // server has not returned a recoverable token. Previously this branch
-      // ignored `storedState === 'active'`, so reopening any path could offer
-      // "Create link" despite the link the admin had just copied.
-      let nextInviteStatus: 'active' | 'expired' | 'none' = 'none';
-      if (active.data.length > 0 || storedState === 'active') {
-        nextInviteStatus = 'active';
-      } else if (storedState === 'expired') {
-        nextInviteStatus = 'expired';
-      }
-      setInviteStatus(nextInviteStatus);
+      const now = new Date();
+      const hasActiveInvite = active.data.some(
+        (invite) => invite.expiresAt === null || isAfter(invite.expiresAt, now)
+      );
+      setInviteStatus(hasActiveInvite ? 'active' : 'none');
       return;
     }
 
@@ -417,9 +415,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     // normal "no link exists" state, not a loading/error state; leave the
     // Members tab showing the Create invite link controls.
     if (active.kind === 'refused' && active.status === 404) {
-      setInviteStatus(
-        storedState === 'active' ? 'active' : storedState === 'expired' ? 'expired' : 'none'
-      );
+      setInviteStatus('none');
       return;
     }
 
@@ -429,9 +425,10 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     // not replace an already-visible Create/Share action with a spinner the
     // user did not ask for. Opening that action still performs the
     // authoritative server check in InviteSheet.
-    setInviteStatus((current) =>
-      storedState === 'active' ? 'active' : current === 'unknown' ? 'unknown' : current
-    );
+    const storedState = await getStoredInviteState(invitableId);
+    if (requestVersion === inviteStatusLoadVersionRef.current) {
+      setInviteStatus((current) => (storedState === 'none' ? current : storedState));
+    }
   }, [canManageInvites, invitableId, membersError, membersLoaded]);
 
   // The latest invite check, for the focus effect below. Depending on it
@@ -1508,6 +1505,9 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
       }
       trackEvent('TabSwitch', 'click', `switch to ${tab} tab`);
       setUiState((prev) => ({ ...prev, tabs: tab }));
+      if (tab === 'members') {
+        loadInviteStatus().catch(() => undefined);
+      }
 
       // Continue stays mounted while its inner tabs change. Re-check the
       // membership endpoint here because it carries the precise reason when
@@ -1523,7 +1523,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
         });
       }
     },
-    [handleLoginRequired, invitableId, isSignedIn, loadMembers, sehajPathId]
+    [handleLoginRequired, invitableId, isSignedIn, loadInviteStatus, loadMembers, sehajPathId]
   );
 
   const handlePathRenamePress = useCallback(() => {
@@ -1844,7 +1844,12 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                 />
               ) : null}
             </View>
-            <View style={ContinueScreenStyles.tabsContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={ContinueScreenStyles.tabsScroll}
+              contentContainerStyle={ContinueScreenStyles.tabsContainer}
+            >
               <Pressable
                 style={uiState.tabs === 'progress' ? ContinueScreenStyles.tabActive : null}
                 onPress={() => handleTabPress('progress')}
@@ -1927,7 +1932,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                   {Constants.MEMBERS_TAB}
                 </Text>
               </Pressable>
-            </View>
+            </ScrollView>
             {uiState.tabs === 'progress' && (
               <>
                 <Pressable
@@ -2103,11 +2108,12 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                 sehajPathId={sehajPathId}
                 members={membersForDisplay}
                 avatarUriFor={(member) => avatarUrlFor(sehajPathId, member)}
-                onBookSlot={(startsAt) =>
+                onBookSlot={(startsAt, day) =>
                   navigation.navigate(Routes.ChooseSlot, {
                     sehajPathId,
                     pathId,
                     ...(startsAt ? { initialStartsAt: startsAt.toISOString() } : {}),
+                    ...(!startsAt && day ? { initialDay: day.toISOString() } : {}),
                   })
                 }
                 onFollow={() => {
@@ -2177,11 +2183,14 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                   </View>
                 ) : upcomingTurn ? (
                   <View style={ContinueScreenStyles.upcomingTurnCard}>
-                    <Text style={ContinueScreenStyles.upcomingTurnDay}>Upcoming</Text>
-                    <Text style={ContinueScreenStyles.upcomingTurnTime}>
-                      {dayjs(upcomingTurn.startsAt).format('h:mm A')} -{' '}
-                      {dayjs(upcomingTurn.endsAt).format('h:mm A')}
-                    </Text>
+                    <View style={ContinueScreenStyles.upcomingTurnHeader}>
+                      <Text style={ContinueScreenStyles.upcomingTurnLabel}>
+                        {formatUpcomingTurnDay(upcomingTurn.startsAt)}
+                      </Text>
+                      <Text style={ContinueScreenStyles.upcomingTurnLabel}>
+                        {formatTurnTimeRange(upcomingTurn.startsAt, upcomingTurn.endsAt)}
+                      </Text>
+                    </View>
                     <Text style={ContinueScreenStyles.upcomingTurnReader}>
                       {upcomingTurnMember?.displayLabel ?? upcomingTurn.readerLabel}
                     </Text>

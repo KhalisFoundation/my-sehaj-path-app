@@ -41,6 +41,20 @@ export const addLocalDays = (value: ConfigType, amount: number): Date =>
 export const isSameLocalDay = (left: ConfigType, right: ConfigType): boolean =>
   dayjs(left).isSame(dayjs(right), 'day');
 
+export const formatUpcomingTurnDay = (
+  startsAt: ConfigType,
+  now: ConfigType = new Date()
+): string => {
+  const start = dayjs(startsAt);
+  if (start.isSame(dayjs(now), 'day')) {
+    return 'Upcoming';
+  }
+  if (start.isSame(dayjs(now).add(1, 'day'), 'day')) {
+    return 'Tomorrow';
+  }
+  return start.format('D MMM YYYY');
+};
+
 type DateTimeLocales = string | string[] | undefined;
 
 const formatLocalDateTime = (
@@ -63,6 +77,13 @@ export const formatCalendarDate = (value: ConfigType, locales?: DateTimeLocales)
 
 export const formatTime = (value: ConfigType, locales?: DateTimeLocales): string =>
   formatLocalDateTime(value, locales, { hour: 'numeric', minute: '2-digit' });
+
+export const formatTurnTimeRange = (start: ConfigType, end: ConfigType): string => {
+  const crossesMidnight = !isSameLocalDay(start, end);
+  const label = (value: ConfigType) =>
+    crossesMidnight ? `${dayjs(value).format('D MMM')}, ${formatTime(value)}` : formatTime(value);
+  return `${label(start)} - ${label(end)}`;
+};
 
 export const formatDateTime = (value: ConfigType, locales?: DateTimeLocales): string =>
   formatLocalDateTime(value, locales, {

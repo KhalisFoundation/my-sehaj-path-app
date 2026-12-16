@@ -1050,6 +1050,7 @@ export const PathScreen = React.memo(({ navigation, route }: PathScreenProps) =>
           reportAway?.();
           navigation.push(Routes.Continue, {
             pathId: route.params.pathId,
+            knownOtherMember: true,
             initialTab: targetRoute === 'Progress' ? 'progress' : 'streak',
           });
         });

@@ -121,6 +121,11 @@ export type RootStackParamList = {
     pathId: number;
     initialStartsAt?: string;
     initialDurationMinutes?: number;
+    /**
+     * A later day picked in the Turns calendar before tapping Add turn. The
+     * earliest free time is then looked for on that day, not from now.
+     */
+    initialDay?: string;
     slotId?: string;
     isRecurring?: boolean;
     initialRecurrenceRule?: string;

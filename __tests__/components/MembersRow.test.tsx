@@ -22,14 +22,15 @@ const member = (over: Partial<SehajPathMember> = {}) =>
 
 const renderRow = (
   members: SehajPathMember[],
-  avatarUriFor?: (m: SehajPathMember) => string | null
+  avatarUriFor?: (m: SehajPathMember) => string | null,
+  inviteStatus: 'none' | 'expired' = 'none'
 ) =>
   render(
     <Provider store={store}>
       <MembersRow
         members={members}
         avatarUriFor={avatarUriFor}
-        inviteStatus="none"
+        inviteStatus={inviteStatus}
         onCreateInvite={onCreateInvite}
         onShare={onShare}
         canManageMembers
@@ -107,5 +108,16 @@ describe('the members row', () => {
     // The empty state is exactly when inviting matters most.
     const { getByText } = renderRow([]);
     expect(getByText('Create link')).toBeTruthy();
+  });
+
+  it('shows normal creation controls for an expired link and creates with the selected expiry', () => {
+    const { getByText } = renderRow([member()], undefined, 'expired');
+    expect(getByText('24 hours')).toBeTruthy();
+    expect(getByText('7 days')).toBeTruthy();
+    expect(getByText('30 days')).toBeTruthy();
+    expect(getByText('No expiry')).toBeTruthy();
+    fireEvent.press(getByText('Create link'));
+    expect(onCreateInvite).toHaveBeenCalledWith(true);
+    expect(onShare).not.toHaveBeenCalled();
   });
 });

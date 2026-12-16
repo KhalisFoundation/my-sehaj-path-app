@@ -129,12 +129,6 @@ export const MembersRowStyles = StyleSheet.create({
     fontSize: 15,
     textAlign: 'center',
   },
-  inviteExpired: {
-    color: '#A3341F',
-    fontFamily: font.Baloo_Paaji_2_Medium,
-    fontSize: 15,
-    textAlign: 'center',
-  },
   inviteExpiryOptions: {
     flexDirection: 'row',
     flexWrap: 'wrap',

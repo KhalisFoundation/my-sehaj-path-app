@@ -10,7 +10,8 @@ import {
 import { store } from '../../store';
 import { loadPlan } from '../../store/groupApi';
 import type { SehajPathSlot } from '../../api/generated/types.gen';
-import { formatTime } from '../../utils/dateTime';
+import { dayjs, formatTime } from '../../utils/dateTime';
+import { notifyPlanRefresh } from '../../store/planEvents';
 import { pinClock, unpinClock } from '../fixtures/pinClock';
 
 jest.mock('../../store/groupApi', () => ({ loadPlan: jest.fn() }));
@@ -162,10 +163,32 @@ describe('TurnsTabs', () => {
     expect(queryByText('Cancelled')).toBeNull();
   });
 
+  it('shows a newly booked overnight turn on today after refresh even with the same path version', async () => {
+    const view = renderTab({ sehajPathId: 'overnight-path' });
+    await view.findByText('No turns yet');
+    const start = at(23);
+    const end = at(1, 1);
+    loadPlanMock.mockResolvedValue({
+      ok: true,
+      data: { stateVersion: 1, slots: [slot({ startsAt: start, endsAt: end })] },
+    } as never);
+    act(() => notifyPlanRefresh('overnight-path', new Date(start)));
+    const label = (value: string) => `${dayjs(value).format('D MMM')}, ${formatTime(value)}`;
+    expect(await view.findByText(`${label(start)} - ${label(end)}`)).toBeTruthy();
+  });
+
   it('opens the booking sheet from Add turn', async () => {
     const { findByText } = renderTab();
     fireEvent.press(await findByText('Add turn'));
     expect(onBookSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('books from the day showing in the calendar when Add turn is tapped', async () => {
+    const picked = new Date();
+    picked.setDate(picked.getDate() + 3);
+    const { findByText } = renderTab({ initialStartsAt: picked.toISOString() });
+    fireEvent.press(await findByText('Add turn'));
+    expect(onBookSlot).toHaveBeenCalledWith(undefined, dayjs(picked).startOf('day').toDate());
   });
 
   it('opens the booking sheet when an empty timeline area is tapped', async () => {

@@ -37,7 +37,7 @@ import {
   endOfLocalDayExclusive,
   formatCalendarDate,
   formatMonthYear,
-  formatTime,
+  formatTurnTimeRange,
   isAfter,
   isSameLocalDay,
   minuteOfLocalDay,
@@ -52,7 +52,11 @@ interface Props {
   initialStartsAt?: string;
   notificationTapAt?: number;
   sehajPathId: string;
-  onBookSlot: (startsAt?: Date) => void;
+  /**
+   * Book a turn. `startsAt` is a time tapped on the timeline; `day` is the
+   * day showing in the calendar, for Add turn.
+   */
+  onBookSlot: (startsAt?: Date, day?: Date) => void;
   onFollow?: () => void;
   /** Start this active recurring turn without creating a slot row. */
   onTakeTurn?: (slot: SehajPathSlot) => Promise<void> | void;
@@ -181,7 +185,7 @@ const timeLabel = (hour: number): string =>
   asLocalDateTime('2000-01-01').hour(hour).format('h:mm A');
 
 const slotTimeLabel = (slot: SehajPathSlot): string =>
-  `${formatTime(slot.startsAt)} - ${formatTime(slot.endsAt)}`;
+  formatTurnTimeRange(slot.startsAt, slot.endsAt);
 
 /**
  * A booking remains one slot in the API. For a selected local calendar day we
@@ -294,7 +298,11 @@ export const TurnsTab = ({
         return;
       }
       if (result.ok) {
-        if (previous?.stateVersion === result.data.stateVersion) {
+        if (
+          previous &&
+          previous.stateVersion === result.data.stateVersion &&
+          JSON.stringify(previous.slots) === JSON.stringify(result.data.slots)
+        ) {
           setPlanState((current) =>
             current.key === requestKey && current.slots === previous.slots
               ? current
@@ -824,7 +832,7 @@ export const TurnsTab = ({
         <TouchableOpacity
           style={[styles.addTurnButton]}
           onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
-          onPress={() => onBookSlot()}
+          onPress={() => onBookSlot(undefined, day)}
           accessibilityRole="button"
         >
           <PlusIcon />

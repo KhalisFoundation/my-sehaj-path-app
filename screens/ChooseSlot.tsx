@@ -41,6 +41,7 @@ import {
   combineLocalDayAndTime,
   formatCalendarDate,
   formatTime,
+  isAfter,
   isSameLocalDay,
   isValidDateTime,
   startOfLocalDay,
@@ -182,9 +183,25 @@ const nextSelectableMinute = (now = new Date()): Date => {
   return ceilToLocalMinute(earliest);
 };
 
-const initialSelection = (value?: string): { day: Date; time: Date } => {
+/**
+ * The default start when the calendar had a later day picked: the same clock
+ * time as the usual "now + lead time" default, on that day. Undefined when no
+ * day was picked or it is not after the default's own day.
+ */
+const startOnPickedDay = (initialDay: string | undefined, now = new Date()): Date | undefined => {
+  if (!initialDay || !isValidDateTime(initialDay)) {
+    return undefined;
+  }
+  const earliest = nextSelectableMinute(now);
+  const day = startOfLocalDay(asLocalDateTime(initialDay).toDate());
+  return isAfter(day, startOfLocalDay(earliest))
+    ? combineLocalDayAndTime(day, earliest)
+    : undefined;
+};
+
+const initialSelection = (value?: string, initialDay?: string): { day: Date; time: Date } => {
   if (!value) {
-    const time = nextSelectableMinute();
+    const time = startOnPickedDay(initialDay) ?? nextSelectableMinute();
     return {
       day: startOfLocalDay(time),
       time,
@@ -251,7 +268,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   );
   const originalDurationMinutes = route.params.initialDurationMinutes ?? 15;
   const routeSelectionKey = `${editingSlotId ?? 'new'}:${
-    route.params.initialStartsAt ?? 'default'
+    route.params.initialStartsAt ?? route.params.initialDay ?? 'default'
   }:${route.params.initialDurationMinutes ?? 15}:${route.params.initialRecurrenceRule ?? 'none'}:${
     route.params.isRecurring === true
   }`;
@@ -371,7 +388,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       return;
     }
     lastRouteSelectionKeyRef.current = routeSelectionKey;
-    const selection = initialSelection(route.params.initialStartsAt);
+    const selection = initialSelection(route.params.initialStartsAt, route.params.initialDay);
     setDay(selection.day);
     setTime(selection.time);
     draftDayRef.current = selection.day;
@@ -385,6 +402,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     );
   }, [
     editingSlotId,
+    route.params.initialDay,
     route.params.initialDurationMinutes,
     route.params.initialRecurrenceRule,
     route.params.initialStartsAt,
@@ -393,7 +411,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   ]);
 
   const automaticSelectionKey = `${editingSlotId ?? 'new'}:${
-    route.params.initialStartsAt ?? 'default'
+    route.params.initialStartsAt ?? route.params.initialDay ?? 'default'
   }`;
 
   useEffect(() => {
@@ -454,6 +472,8 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       slots,
       durationMinutes: minutes,
       now,
+      // A day picked in the Turns calendar: look for the earliest gap on it.
+      notBefore: startOnPickedDay(route.params.initialDay, now),
     });
     const nextDay = startOfLocalDay(nextStart);
     // Keep the existing Date reference when the automatic suggestion remains
@@ -464,7 +484,15 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     setTime(nextStart);
     setDraftDay(nextDay);
     setDraftTime(nextStart);
-  }, [automaticSelectionKey, isEditing, minutes, now, route.params.initialStartsAt, slots]);
+  }, [
+    automaticSelectionKey,
+    isEditing,
+    minutes,
+    now,
+    route.params.initialDay,
+    route.params.initialStartsAt,
+    slots,
+  ]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30 * 1000);

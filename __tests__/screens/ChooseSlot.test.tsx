@@ -7,6 +7,7 @@ import { store } from '../../store';
 import { bookSlot, loadPlan, updateSlot } from '../../store/groupApi';
 import { pinClock, unpinClock } from '../fixtures/pinClock';
 import { subscribePlanRefresh } from '../../store/planEvents';
+import { formatCalendarDate } from '../../utils/dateTime';
 
 jest.mock('@notifee/react-native', () => ({
   __esModule: true,
@@ -847,5 +848,23 @@ describe('ChooseSlot', () => {
       recurrenceRule: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=/),
       recurrenceTimezone: expect.any(String),
     });
+  });
+
+  it('suggests a time on the day picked in the Turns calendar, not today', async () => {
+    plan();
+    const picked = new Date();
+    picked.setDate(picked.getDate() + 3);
+    picked.setHours(0, 0, 0, 0);
+    const pickedRoute = {
+      key: 'ChooseSlot-picked-day',
+      name: 'ChooseSlot',
+      params: { sehajPathId: 'p1', initialDay: picked.toISOString() },
+    } as never;
+    const { findByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={pickedRoute} />
+      </Provider>
+    );
+    expect(await findByText(formatCalendarDate(picked))).toBeTruthy();
   });
 });
