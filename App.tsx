@@ -493,9 +493,10 @@ const App = () => {
                 component={ChooseSlot}
                 options={{
                   presentation: 'transparentModal',
-                  // ChooseSlot animates its sheet independently. A native
-                  // vertical transition would also move the blurred backdrop.
-                  animation: 'fade',
+                  // ChooseSlot animates its own sheet and backdrop. A native
+                  // fade on top faded the white sheet in from see-through, so
+                  // the screen underneath showed through it while it opened.
+                  animation: 'none',
                   contentStyle: { backgroundColor: 'transparent' },
                 }}
               />

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   Modal,
   PanResponder,
   Platform,
@@ -373,6 +374,19 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     },
     [backdropOpacity, navigation, sheetTranslateY, windowHeight]
   );
+
+  // Android back slides the sheet down like a tap outside, instead of the
+  // screen vanishing at once (it has no native transition). The picker and
+  // scope sheets are Modals, so their own back handling runs first.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!bookingRef.current) {
+        dismissSheet();
+      }
+      return true;
+    });
+    return () => subscription.remove();
+  }, [dismissSheet]);
 
   useEffect(() => {
     animateSheetToRest();
