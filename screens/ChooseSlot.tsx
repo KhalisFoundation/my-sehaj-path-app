@@ -603,14 +603,15 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     setRepeatPickerOpen(false);
   }, []);
 
-  const hasChanges = useMemo(
-    () =>
-      !isEditing ||
-      startsAt.getTime() !== originalStartsAt.getTime() ||
-      minutes !== originalDurationMinutes ||
-      recurrenceChanged,
-    [isEditing, minutes, originalDurationMinutes, originalStartsAt, recurrenceChanged, startsAt]
-  );
+  // The date, time or length moved (as opposed to only the repeat option).
+  const timingChanged =
+    isEditing &&
+    (startsAt.getTime() !== originalStartsAt.getTime() || minutes !== originalDurationMinutes);
+  const hasChanges = !isEditing || timingChanged || recurrenceChanged;
+  // A new repeat option can only apply from this turn onward. On its own it
+  // saves straight away; with a date, time or length move as well, the sheet
+  // still opens so the user sees that the move applies to the following turns.
+  const needsScopeSheet = isRecurringEdit && (!recurrenceChanged || timingChanged);
 
   const book = useCallback(
     async (chosenScope?: RecurringEditScope) => {
@@ -619,16 +620,17 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       }
       let editScope = chosenScope;
       if (isRecurringEdit && editScope === undefined) {
-        if (recurrenceChanged) {
-          // A new repeat option ("Every day", "Every week on …", "Do not
-          // repeat") can only apply from this turn onward, and the option
-          // itself already says what happens. Asking would offer a single
-          // choice, so save straight away.
+        if (!needsScopeSheet) {
+          // Only the repeat option changed ("Every day", "Every week on …",
+          // "Does not repeat"). It can only apply from this turn onward, and
+          // the option itself already says what happens, so save straight away.
           editScope = 'THIS_AND_FUTURE';
         } else {
           // A date, time or length change could mean this turn or the whole
-          // series, so that is the user's call. Start on the narrower choice.
-          setEditScopeChoice('OCCURRENCE');
+          // series, so that is the user's call. Start on the narrower choice,
+          // unless the repeat also changed: then "this and following" is the
+          // only choice, and the sheet confirms the move applies to them too.
+          setEditScopeChoice(recurrenceChanged ? 'THIS_AND_FUTURE' : 'OCCURRENCE');
           setRecurringEditScopeOpen(true);
           return;
         }
@@ -697,7 +699,11 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           // The turn exists whether or not the sheet is still here, so the plan
           // is always refreshed. Only leaving is conditional: a late
           // `goBack()` would pop whatever is on top by then.
-          notifyPlanRefresh(sehajPathId, availability.slot.startsAt);
+          notifyPlanRefresh(
+            sehajPathId,
+            availability.slot.startsAt,
+            isEditing ? undefined : { slot: result.data, recurring: Boolean(recurrenceRule) }
+          );
           saved = true;
           if (mountedRef.current) {
             dismissSheet(true);
@@ -737,6 +743,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       isRecurringEdit,
       load,
       dismissSheet,
+      needsScopeSheet,
       originalStartsAt,
       recurrenceChanged,
       recurrenceRule,
@@ -750,16 +757,17 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   // is saved, so "Continue" describes that step; the sheet's own button is the
   // update confirmation.
   let actionLabel = isEditing ? Constants.UPDATE_TURN : Constants.ADD_TURN;
-  // Only a recurring edit that still has to ask which turns change continues
-  // to the scope sheet; a repeat-option change saves straight away.
-  if (isRecurringEdit && !recurrenceChanged) {
+  // Only a recurring edit that still opens the scope sheet continues to it; a
+  // repeat-option change on its own saves straight away.
+  if (needsScopeSheet) {
     actionLabel = Constants.CONTINUE;
   }
   if (booking) {
     actionLabel = isEditing ? Constants.EDITING : Constants.BOOKING;
   }
   // What the edit sheet offers. It opens only for a date, time or length
-  // change on a repeating turn; a repeat-option change never asks.
+  // change on a repeating turn. With a new repeat option as well, only "this
+  // and following" applies, so it is the one option shown.
   const thisTurnOnly: ScopeOption = {
     scope: 'OCCURRENCE',
     title: Constants.UPDATE_THIS_TURN,
@@ -770,7 +778,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     title: Constants.UPDATE_THIS_AND_FOLLOWING_TURNS,
     description: Constants.UPDATE_FOLLOWING_DESCRIPTION,
   };
-  const scopeOptions = [thisTurnOnly, thisAndFollowing];
+  const scopeOptions = recurrenceChanged ? [thisAndFollowing] : [thisTurnOnly, thisAndFollowing];
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1018,7 +1026,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                 style={styles.field}
                 onPress={() => setRepeatPickerOpen(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Repeat options"
+                accessibilityLabel={Constants.REPEAT_OPTIONS}
               >
                 <View style={styles.repeatFieldIcon}>
                   {repeat === 'none' ? <RepeatOffIcon /> : <RepeatIcon />}
@@ -1091,7 +1099,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
             <ModalBackdrop />
             <Pressable style={[styles.repeatSheet, sheetBottomPadding]} onPress={() => {}}>
               <View style={styles.repeatGrabber} />
-              <Text style={styles.repeatTitle}>Update recurring turn</Text>
+              <Text style={styles.repeatTitle}>{Constants.UPDATE_RECURRING_TURN}</Text>
               {scopeOptions.map((option) => {
                 const selected = editScopeChoice === option.scope;
                 return (
@@ -1119,9 +1127,9 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                   book(editScopeChoice).catch(() => undefined);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Confirm update"
+                accessibilityLabel={Constants.CONFIRM_UPDATE}
               >
-                <Text style={styles.bookText}>Update turn</Text>
+                <Text style={styles.bookText}>{Constants.UPDATE_TURN}</Text>
               </TouchableOpacity>
             </Pressable>
           </Pressable>

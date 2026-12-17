@@ -13,11 +13,17 @@ export const FinishReadingSheetStyles = StyleSheet.create({
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   card: {
     width: '100%',
+    maxHeight: '100%',
+    flexShrink: 1,
     maxWidth: 340,
     backgroundColor: '#FDFCF7',
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#EADFC8',
+    overflow: 'hidden',
+  },
+  scroll: { flexGrow: 0 },
+  content: {
     paddingVertical: 26,
     paddingHorizontal: UIConstants.RHYTHM * 2,
     alignItems: 'center',

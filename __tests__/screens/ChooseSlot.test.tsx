@@ -163,7 +163,7 @@ describe('ChooseSlot when it leaves while a request is in flight', () => {
     unsubscribe();
 
     // The turn exists, so the Turns tab must show it even though nobody saw the sheet close.
-    expect(refreshed).toHaveBeenCalledWith('p1', expect.any(Date));
+    expect(refreshed).toHaveBeenCalledWith('p1', expect.any(Date), { slot: {}, recurring: false });
   });
 
   it('does not raise an alert on a sheet that is gone', async () => {
@@ -710,6 +710,44 @@ describe('ChooseSlot', () => {
       recurrenceRule: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=/),
       recurrenceTimezone: expect.any(String),
     });
+  });
+
+  it('asks before a new repeat plus a time move changes the following turns', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const editRoute = {
+      key: 'ChooseSlot-recurring-rule-and-time',
+      name: 'ChooseSlot',
+      params: {
+        sehajPathId: 'p1',
+        slotId: '11111111-1111-5111-8111-111111111111',
+        initialStartsAt: tomorrow.toISOString(),
+        initialDurationMinutes: 15,
+        isRecurring: true,
+        initialRecurrenceRule: 'FREQ=DAILY',
+      },
+    } as never;
+    updateSlotMock.mockResolvedValue({ ok: true, data: {} } as never);
+    const { findAllByText, findByLabelText, findByText, queryByText } = render(
+      <Provider store={store}>
+        <ChooseSlot navigation={navigation} route={editRoute} />
+      </Provider>
+    );
+
+    fireEvent.press(await findByLabelText('Repeat options'));
+    fireEvent.press((await findAllByText(/^Every week on /))[0]);
+    fireEvent.press(await findByLabelText('Start time picker'));
+    fireEvent.press(await findByLabelText('Native time picker'));
+    fireEvent.press(await findByText('OK'));
+    // The move would also apply to the following turns, so the sheet opens
+    // first, offering only "this and following".
+    fireEvent.press(await findByText('Continue'));
+    expect(await findByText('Update this and following turns')).toBeTruthy();
+    expect(queryByText('Update this turn')).toBeNull();
+    expect(updateSlotMock).not.toHaveBeenCalled();
+    fireEvent.press(await findByLabelText('Confirm update'));
+
+    await waitFor(() => expect(updateSlotMock).toHaveBeenCalledTimes(1));
+    expect(updateSlotMock.mock.calls[0][4]).toBe('THIS_AND_FUTURE');
   });
 
   it('stops a repeating turn from this turn on when "Do not repeat" is chosen', async () => {

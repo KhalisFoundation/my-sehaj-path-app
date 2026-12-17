@@ -108,6 +108,30 @@ export const timelineFrameFor = (
   };
 };
 
+/** Enough for one line of the turn's time. */
+export const MIN_SLOT_HEIGHT = UIConstants.PADDING * 2.5;
+const TIMELINE_DAY_HEIGHT = CALENDAR_TIMELINE_HOUR_HEIGHT * 24;
+
+/**
+ * A turn with only a few minutes on this day (one starting just before
+ * midnight, or the tail of one from the day before) is a few pixels tall, so
+ * it is drawn at least one line tall. Near the end of the day it grows upward
+ * instead, so it stays inside the timeline.
+ */
+export const readableTimelineFrame = ({
+  top,
+  height,
+}: {
+  top: number;
+  height: number;
+}): { top: number; height: number } => {
+  const readableHeight = Math.max(height, MIN_SLOT_HEIGHT);
+  return {
+    top: Math.max(0, Math.min(top, TIMELINE_DAY_HEIGHT - readableHeight)),
+    height: readableHeight,
+  };
+};
+
 interface SlotLane {
   lane: number;
   laneCount: number;
@@ -253,7 +277,20 @@ export const TurnsTab = ({
     key: string;
     slots: SehajPathSlot[] | null;
   }>(() => ({ key: planKey, slots: cachedPlan?.slots ?? null }));
-  const slots = planState.key === planKey ? planState.slots : cachedPlan?.slots ?? null;
+  const loadedSlots = planState.key === planKey ? planState.slots : cachedPlan?.slots ?? null;
+  const [justBooked, setJustBooked] = useState<{ slot: SehajPathSlot; recurring: boolean } | null>(
+    null
+  );
+  const slots = useMemo(() => {
+    if (
+      !justBooked ||
+      justBooked.slot.sehajPathId !== sehajPathId ||
+      loadedSlots?.some((slot) => slot.id === justBooked.slot.id)
+    ) {
+      return loadedSlots;
+    }
+    return [...(loadedSlots ?? []), justBooked.slot];
+  }, [justBooked, loadedSlots, sehajPathId]);
   const [loadError, setLoadError] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
@@ -298,24 +335,12 @@ export const TurnsTab = ({
         return;
       }
       if (result.ok) {
-        if (
-          previous &&
-          previous.stateVersion === result.data.stateVersion &&
-          JSON.stringify(previous.slots) === JSON.stringify(result.data.slots)
-        ) {
-          setPlanState((current) =>
-            current.key === requestKey && current.slots === previous.slots
-              ? current
-              : { key: requestKey, slots: previous.slots }
-          );
-          return;
-        }
-        const next = {
-          stateVersion: result.data.stateVersion,
-          slots: result.data.slots,
-        };
-        cacheTurnPlan(requestKey, next);
-        setPlanState({ key: requestKey, slots: next.slots });
+        // The server's plan replaces what is on screen, including a turn just
+        // booked from its booking response.
+        const { stateVersion, slots: serverSlots } = result.data;
+        cacheTurnPlan(requestKey, { stateVersion, slots: serverSlots });
+        setJustBooked(null);
+        setPlanState({ key: requestKey, slots: serverSlots });
       } else {
         setLoadError(true);
         if (!previous) {
@@ -343,15 +368,23 @@ export const TurnsTab = ({
 
   useEffect(
     () =>
-      subscribePlanRefresh((changedPathId, startsAt) => {
+      subscribePlanRefresh((changedPathId, startsAt, booking) => {
         if (changedPathId === sehajPathId) {
           if (startsAt) {
             setRequestedScrollAt(startsAt);
           }
+          if (booking && startsAt) {
+            setJustBooked(booking);
+            if (!isSameLocalDay(day, startsAt)) {
+              ++loadSequenceRef.current;
+              setDay(startOfLocalDay(startsAt));
+              return; // The new day's effect fetches its authoritative plan.
+            }
+          }
           load().catch(() => undefined);
         }
       }, sehajPathId),
-    [load, sehajPathId]
+    [day, load, sehajPathId]
   );
 
   const week = useMemo(() => {
@@ -750,7 +783,7 @@ export const TurnsTab = ({
                 </View>
               ) : null}
               {booked.map((slot) => {
-                const frame = timelineFrameFor(slot);
+                const frame = readableTimelineFrame(timelineFrameFor(slot));
                 const lane = slotLanes.get(slot.id) ?? { lane: 0, laneCount: 1 };
                 const compact = frame.height < UIConstants.PADDING * 4;
                 const followable =
@@ -760,8 +793,11 @@ export const TurnsTab = ({
                   : undefined;
                 const readerLabel = slot.isMine ? Constants.YOU : slot.readerLabel;
                 const avatarUri = member && avatarUriFor ? avatarUriFor(member) : null;
-                const editable = canEditSlot(slot.sourceSlot);
-                const cancellable = canCancelSlot(slot.sourceSlot);
+                // The booking response for a series identifies its template;
+                // only the refreshed plan has the actionable occurrence ID.
+                const awaitingOccurrence = justBooked?.recurring && justBooked.slot.id === slot.id;
+                const editable = !awaitingOccurrence && canEditSlot(slot.sourceSlot);
+                const cancellable = !awaitingOccurrence && canCancelSlot(slot.sourceSlot);
                 const takeable = canTakeTurn(slot.sourceSlot);
                 let slotAccessibilityLabel: string | undefined;
                 if (followable) {

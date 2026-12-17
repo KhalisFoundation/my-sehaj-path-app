@@ -47,7 +47,7 @@ export const formatUpcomingTurnDay = (
 ): string => {
   const start = dayjs(startsAt);
   if (start.isSame(dayjs(now), 'day')) {
-    return 'Upcoming';
+    return 'Today';
   }
   if (start.isSame(dayjs(now).add(1, 'day'), 'day')) {
     return 'Tomorrow';

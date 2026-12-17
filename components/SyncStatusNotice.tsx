@@ -8,7 +8,7 @@ import { isApiConfigured } from '@api/config';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { clearSyncConfirmation, setRecoveryRestoreStatus } from '../store/slices/syncSlice';
 
-type Phase = 'hidden' | 'online' | 'syncing' | 'done' | 'error';
+type Phase = 'hidden' | 'syncing' | 'done' | 'error';
 type RecoveryNotice = 'idle' | 'restoring' | 'restored' | 'paused';
 type RenderedPhase = Phase | 'offline' | Exclude<RecoveryNotice, 'idle'>;
 
@@ -37,6 +37,8 @@ const DONE_DISMISS_MS = 2000;
 const ERROR_DISMISS_MS = 4000;
 const ENTER_DURATION_MS = 220;
 const EXIT_DURATION_MS = 180;
+/** How long "No internet connection" shows after the connection drops. */
+const OFFLINE_DISMISS_MS = 3000;
 
 /**
  * One small, non-blocking status line for cloud sync.
@@ -110,9 +112,10 @@ const SyncStatusNoticeComponent = () => {
   const [phase, setPhase] = useState<Phase>('hidden');
   // Show an offline notice once when connectivity drops. It must not become
   // permanent furniture while somebody deliberately reads offline.
+  const [offlineDismissed, setOfflineDismissed] = useState(false);
+  // Whether the device was offline, so reconnecting can bring back a sync
+  // failure that going offline hid.
   const wasOffline = useRef(isOffline);
-  /** Timestamp until which “Back online” keeps priority over the sync notice. */
-  const holdOnlineUntil = useRef(0);
   // Keep the last visible phase mounted briefly while its exit animation runs.
   // Without this separate render state, setting `phase` to hidden removes the
   // view immediately and there is nothing left for React Native to fade out.
@@ -203,13 +206,11 @@ const SyncStatusNoticeComponent = () => {
     }
     unannouncedRun.current = true;
     const heldFor = Date.now() - resolvedAt.current;
-    const onlineHold = Math.max(0, holdOnlineUntil.current - Date.now());
     // Signing in shows instantly: the wait is exactly what the user is confused
     // by, so an anti-flash delay would defeat the point.
     const normalWait = Math.max(
       confirmNextSync ? 0 : SHOW_AFTER_MS,
-      resolvedAt.current ? MIN_VISIBLE_MS - heldFor : 0,
-      onlineHold
+      resolvedAt.current ? MIN_VISIBLE_MS - heldFor : 0
     );
     const wait = signingIn ? 0 : normalWait;
     const timer = setTimeout(() => setPhase('syncing'), wait);
@@ -245,7 +246,6 @@ const SyncStatusNoticeComponent = () => {
     // between them. Resolving on the first dip would end the message mid-sync,
     // then start a second one for the download half. Wait out the gap and treat
     // the whole thing as one run.
-    const onlineHold = Math.max(0, holdOnlineUntil.current - Date.now());
     const timer = setTimeout(() => {
       if (status === 'error') {
         if (!errorIsFinal && !meaningful.current && !confirmNextSync) {
@@ -301,7 +301,7 @@ const SyncStatusNoticeComponent = () => {
         meaningful.current = false;
         setPhase('hidden');
       }
-    }, Math.max(SETTLE_MS, onlineHold));
+    }, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [
     accountMatches,
@@ -344,9 +344,17 @@ const SyncStatusNoticeComponent = () => {
     return () => clearTimeout(timer);
   }, [isOffline, phase, resolvedNonce]);
 
-  // NetInfo is the source of truth for reconnecting. A short acknowledgement
-  // makes the transition clear, then a queued reading update can say exactly
-  // what happens next: “Syncing your progress…”.
+  useEffect(() => {
+    if (!isOffline) {
+      setOfflineDismissed(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setOfflineDismissed(true), OFFLINE_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [isOffline]);
+
+  // NetInfo is the source of truth for reconnecting. Coming back is silent;
+  // reconnecting only restores a sync failure that the offline notice hid.
   useEffect(() => {
     if (isOffline) {
       wasOffline.current = true;
@@ -354,8 +362,8 @@ const SyncStatusNoticeComponent = () => {
     }
     if (wasOffline.current) {
       wasOffline.current = false;
-      // Offline is an overlay, not a resolution. A reconnect acknowledgement
-      // must never replace the real sync failure it briefly covered.
+      // Offline is an overlay, not a resolution: bring back the real sync
+      // failure it covered.
       if (errorIsFinal && (status === 'error' || lastError !== null)) {
         setPhase('error');
         setResolvedNonce((nonce) => nonce + 1);
@@ -364,17 +372,6 @@ const SyncStatusNoticeComponent = () => {
       setPhase('hidden');
     }
   }, [errorIsFinal, isOffline, lastError, status]);
-
-  useEffect(() => {
-    if (phase !== 'online' || busy || confirmNextSync) {
-      return undefined;
-    }
-    const timer = setTimeout(
-      () => setPhase('hidden'),
-      Math.max(0, holdOnlineUntil.current - Date.now())
-    );
-    return () => clearTimeout(timer);
-  }, [busy, confirmNextSync, phase]);
 
   useEffect(() => {
     if (recoveryNotice !== 'restored' && recoveryNotice !== 'paused') {
@@ -390,13 +387,8 @@ const SyncStatusNoticeComponent = () => {
   let displayPhase: RenderedPhase = phase;
   if (recoveryNotice !== 'idle') {
     displayPhase = recoveryNotice;
-  } else if (confirmNextSync && phase === 'online') {
-    // A reconnect upload was explicitly requested (including a scroll saved
-    // while offline). Do not let the brief acknowledgement conceal its only
-    // visible progress/result when the request finishes very quickly.
-    displayPhase = 'syncing';
-  } else if (isOffline && phase !== 'error') {
-    displayPhase = 'hidden';
+  } else if (isOffline) {
+    displayPhase = offlineDismissed ? 'hidden' : 'offline';
   }
 
   useEffect(() => {
@@ -453,12 +445,10 @@ const SyncStatusNoticeComponent = () => {
     restoring: 'Restoring from cloud…',
     restored: 'Restored from cloud',
     paused: 'Sync paused. Your local paths are safe.',
-    online: 'Back online',
     offline: 'No internet connection',
   };
   const message = messages[renderedPhase] ?? errorMessage;
-  const showCheck =
-    renderedPhase === 'done' || renderedPhase === 'online' || renderedPhase === 'restored';
+  const showCheck = renderedPhase === 'done' || renderedPhase === 'restored';
 
   return (
     <Animated.View

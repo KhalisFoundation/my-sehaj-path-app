@@ -28,7 +28,7 @@ describe('SyncStatusNotice', () => {
     jest.useRealTimers();
   });
 
-  it('keeps a final sync error available while offline', async () => {
+  it('shows the offline notice, then brings the sync error back on reconnect', async () => {
     const store = makeStore();
     store.dispatch(
       setSignedIn({ token: 'token', email: 'u@e.com', firstname: 'U', lastname: 'E' })
@@ -53,11 +53,7 @@ describe('SyncStatusNotice', () => {
     expect(
       renderer.root
         .findAllByType(Text)
-        .some(
-          (node) =>
-            node.props.children ===
-            'Unable to reach the sync server. Your progress is safe on this device.'
-        )
+        .some((node) => node.props.children === 'No internet connection')
     ).toBe(true);
 
     await act(async () => {
@@ -73,6 +69,45 @@ describe('SyncStatusNotice', () => {
     expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).toContain(
       'Unable to reach the sync server. Your progress is safe on this device.'
     );
+  });
+
+  it('shows "No internet connection" briefly when the connection drops', async () => {
+    const store = makeStore();
+    store.dispatch(
+      setSignedIn({ token: 'token', email: 'u@e.com', firstname: 'U', lastname: 'E' })
+    );
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = ReactTestRenderer.create(
+        <Provider store={store}>
+          <SyncStatusNotice />
+        </Provider>
+      );
+    });
+    const texts = () => renderer.root.findAllByType(Text).map((node) => node.props.children);
+
+    await act(async () => {
+      store.dispatch(setOnline(false));
+    });
+    expect(texts()).toEqual(['No internet connection', 'Sync paused']);
+
+    // Reading works offline, so it gets out of the way after a few seconds.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3500);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500); // the fade-out
+    });
+    expect(texts()).toEqual([]);
+
+    // Coming back is silent.
+    await act(async () => {
+      store.dispatch(setOnline(true));
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(texts()).toEqual([]);
   });
 
   it('keeps background syncing and successful completion silent', async () => {

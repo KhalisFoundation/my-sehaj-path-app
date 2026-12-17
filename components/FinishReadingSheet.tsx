@@ -4,10 +4,12 @@ import {
   Animated,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ModalBackdrop } from './ModalBackdrop';
 import { AppText as Text } from './AppText';
 import { FinishReadingSheetStyles as styles } from '@styles';
@@ -82,6 +84,7 @@ export const FinishReadingSheet = ({
   onConfirm,
   onCancel,
 }: Props) => {
+  const insets = useSafeAreaInsets();
   // The API stores 0 for an untouched path. It is Ang 1 to a reader, but the
   // raw 0 must remain on the live session for finish's concurrency check.
   const displayedStartAng = displayReadingAng(startAng);
@@ -130,54 +133,70 @@ export const FinishReadingSheet = ({
         </Animated.View>
       )}
       <Animated.View
-        style={[styles.centre, { opacity }]}
+        style={[
+          styles.centre,
+          {
+            opacity,
+            paddingTop: Math.max(insets.top, 24),
+            paddingBottom: Math.max(insets.bottom, 24),
+            paddingLeft: Math.max(insets.left, 24),
+            paddingRight: Math.max(insets.right, 24),
+          },
+        ]}
         pointerEvents={visible ? 'box-none' : 'none'}
       >
         <View style={styles.card}>
-          <View style={styles.tick}>
-            <Text style={styles.tickMark}>✓</Text>
-          </View>
-
-          <Text style={styles.title}>
-            {watching ? `${finishedBy} has finished reading` : 'Finish your reading?'}
-          </Text>
-
-          <Text style={styles.label}>{watching ? 'Started at Ang' : 'You started at Ang'}</Text>
-          <Text style={styles.figure}>{displayedStartAng}</Text>
-
-          <Text style={styles.label}>{watching ? 'Reached Ang' : 'You are at Ang'}</Text>
-          <Text style={styles.figure}>{currentAng}</Text>
-
-          <Text style={styles.label}>{watching ? 'They read' : 'You read'}</Text>
-          <View style={styles.readRow}>
-            <Text style={styles.readCount}>{angsRead}</Text>
-            <View style={styles.readRule} />
-            <View>
-              <Text style={styles.readUnit}>{angsRead === 1 ? 'Ang' : 'Angs'}</Text>
-              {duration !== null && <Text style={styles.readUnit}>{duration}</Text>}
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.confirm, busy && styles.disabled]}
-            onPress={onConfirm}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator
+            keyboardShouldPersistTaps="handled"
           >
-            {busy ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.confirmText}>{watching ? 'OK' : 'Finish & Log'}</Text>
-            )}
-          </TouchableOpacity>
+            <View style={styles.tick}>
+              <Text style={styles.tickMark}>✓</Text>
+            </View>
 
-          {/* A follower has nothing to decline — the turn ended without them. */}
-          {!watching && (
-            <TouchableOpacity onPress={onCancel} accessibilityRole="button" disabled={busy}>
-              <Text style={styles.cancel}>Cancel</Text>
+            <Text style={styles.title}>
+              {watching ? `${finishedBy} has finished reading` : 'Finish your reading?'}
+            </Text>
+
+            <Text style={styles.label}>{watching ? 'Started at Ang' : 'You started at Ang'}</Text>
+            <Text style={styles.figure}>{displayedStartAng}</Text>
+
+            <Text style={styles.label}>{watching ? 'Reached Ang' : 'You are at Ang'}</Text>
+            <Text style={styles.figure}>{currentAng}</Text>
+
+            <Text style={styles.label}>{watching ? 'They read' : 'You read'}</Text>
+            <View style={styles.readRow}>
+              <Text style={styles.readCount}>{angsRead}</Text>
+              <View style={styles.readRule} />
+              <View>
+                <Text style={styles.readUnit}>{angsRead === 1 ? 'Ang' : 'Angs'}</Text>
+                {duration !== null && <Text style={styles.readUnit}>{duration}</Text>}
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.confirm, busy && styles.disabled]}
+              onPress={onConfirm}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+            >
+              {busy ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={styles.confirmText}>{watching ? 'OK' : 'Finish & Log'}</Text>
+              )}
             </TouchableOpacity>
-          )}
+
+            {/* A follower has nothing to decline — the turn ended without them. */}
+            {!watching && (
+              <TouchableOpacity onPress={onCancel} accessibilityRole="button" disabled={busy}>
+                <Text style={styles.cancel}>Cancel</Text>
+              </TouchableOpacity>
+            )}
+          </ScrollView>
         </View>
       </Animated.View>
     </Modal>

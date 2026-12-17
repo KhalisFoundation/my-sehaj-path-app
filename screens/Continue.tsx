@@ -196,10 +196,12 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   const loginPromptTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unavailablePathHandledRef = useRef(false);
   // The path these focus effects last loaded. Coming back from reading (or any
-  // other screen) refocuses Continue; asking /members and the path again then
-  // only repeated what the first open already fetched.
+  // other screen) refocuses Continue; asking /members again then only repeated
+  // what the first open already fetched.
   const membersFocusLoadedForRef = useRef<string | null>(null);
-  const pathFocusRefreshedForRef = useRef<string | null>(null);
+  // The path whose first focus has passed. Later focuses (coming back from the
+  // reader) refresh the path, so another member's change shows.
+  const pathFocusSeenForRef = useRef<string | null>(null);
   const currentTabRef = useRef<string>('progress');
 
   const activeMembers = useMemo(
@@ -613,6 +615,9 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     selectVisiblePaths(state).find((path: PathData) => path.pathId === pathId)
   );
   const hasLocalPath = matchedPath !== undefined;
+  // Read by the focus refresh without re-running it when the fetched path lands.
+  const hasLocalPathRef = useRef(hasLocalPath);
+  hasLocalPathRef.current = hasLocalPath;
   // The name is already present in the Redux path record. Reading it directly
   // avoids briefly rendering the previous value while the derived pathState
   // catches up after a refresh from another device.
@@ -720,11 +725,12 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   useFocusEffect(updateTheData);
 
   /**
-   * Fetch this path's group record only when it is not in the store yet (a
-   * notification or link for a path this device has not pulled). When it is
-   * there, Home's focus pull or the app's foreground sync has just fetched the
-   * same list, so asking again on open, or on coming back from reading, only
-   * repeated it. Pull-to-refresh still asks here. This deliberately avoids
+   * Fetch this path's group record on focus. The first open skips it when the
+   * path is already in the store, because Home's focus pull or the app's
+   * foreground sync has just fetched the same list. A path not on the device
+   * yet (a notification or link) is fetched straight away, and every later
+   * focus (coming back from the reader) fetches it again so a change another
+   * member made meanwhile shows without pull-to-refresh. This deliberately avoids
    * `onForeground`: it is not an account-wide sync and must not show the
    * global “Loading your progress” notice.
    *
@@ -735,10 +741,14 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   useFocusEffect(
     useCallback(() => {
       const groupId = invitableId ?? routeSehajPathId;
-      if (!groupId || hasLocalPath || pathFocusRefreshedForRef.current === groupId) {
+      if (!groupId) {
         return undefined;
       }
-      pathFocusRefreshedForRef.current = groupId;
+      const firstFocus = pathFocusSeenForRef.current !== groupId;
+      pathFocusSeenForRef.current = groupId;
+      if (firstFocus && hasLocalPathRef.current) {
+        return undefined;
+      }
       let cancelled = false;
       // Pass the route's local id as well as the group id. Older/link-only
       // metadata can lack `groupId`; without this identity a response that
@@ -759,7 +769,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
       return () => {
         cancelled = true;
       };
-    }, [hasLocalPath, invitableId, pathId, routeSehajPathId])
+    }, [invitableId, pathId, routeSehajPathId])
   );
 
   useEffect(() => {
