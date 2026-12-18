@@ -2019,121 +2019,7 @@
         ]
       }
     },
-    "/sehaj-path/suggested-members": {
-      "get": {
-        "operationId": "SehajPathMembersController_suggestedMembers",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SuggestedMember"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Previous collaborators the signed-in user may add to a new shared path.",
-        "tags": [
-          "sehaj-path"
-        ]
-      }
-    },
     "/sehaj-path/paths/{sehajPathId}/members": {
-      "post": {
-        "operationId": "SehajPathMembersController_addMember",
-        "parameters": [
-          {
-            "name": "sehajPathId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddMemberDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SehajPathMember"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Admins only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Path or user not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a previous collaborator immediately; no approval queue is involved.",
-        "tags": [
-          "sehaj-path"
-        ]
-      },
       "get": {
         "operationId": "SehajPathMembersController_listMembers",
         "parameters": [
@@ -2869,7 +2755,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. Also returned when the range is so long that a single recurring series would produce more than 5,000 turns in it — about 13.7 years for a daily series. Ask for a shorter range.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2904,7 +2790,7 @@
             "bearer": []
           }
         ],
-        "summary": "The plan for a date range.\n\n`stateVersion` comes back with it: the app caches the plan against that\nnumber and refetches only when group state has actually moved, which is\nwhat keeps idle members costing nothing.",
+        "summary": "The plan for a date range.\n\nRecurring turns are projected into the range rather than stored. One series\nmay produce at most 5,000 turns in a single request (about 13.7 years of a\ndaily series); a longer range is refused with 400 and nothing is returned,\none-time turns included. A range that starts more than 100 years ahead\nreturns no recurring turns.\n\n`stateVersion` comes back with it: the app caches the plan against that\nnumber and refetches only when group state has actually moved, which is\nwhat keeps idle members costing nothing.",
         "tags": [
           "sehaj-path"
         ]
@@ -2945,7 +2831,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. For a recurring turn this includes a turn longer than its repeat interval (24 hours daily, 7 days weekly, 28 days monthly, 365 days yearly).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2985,7 +2871,7 @@
             }
           },
           "409": {
-            "description": "That time overlaps a slot already booked",
+            "description": "That time overlaps a slot already booked, or a recurring series overlaps another series. A new open-ended series is checked against the others for the next 12 years.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3049,7 +2935,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. A rule sent with a change is used as sent: it must match the edited turn, or the request is refused. A turn longer than its repeat interval is also refused.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3079,7 +2965,7 @@
             }
           },
           "409": {
-            "description": "Overlaps another slot, or has already started",
+            "description": "Overlaps another slot or series, or has already started. For THIS_AND_FUTURE: the turn has already finished, or a later turn in the series is being read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3094,7 +2980,7 @@
             "bearer": []
           }
         ],
-        "summary": "Move a slot or change its length. The reader is not changed here.",
+        "summary": "Move a slot or change its length. The reader is not changed here.\n\nFor a recurring turn, `editScope: THIS_AND_FUTURE` changes the series from\nthis turn onward. It is refused (409) when this turn has already finished,\nor when a later turn in the series is being read right now.",
         "tags": [
           "sehaj-path"
         ]
@@ -3122,7 +3008,25 @@
             "name": "scope",
             "required": false,
             "in": "query",
+            "description": "For a recurring turn: OCCURRENCE (default) or THIS_AND_FUTURE. `editScope` is accepted as the same thing.",
             "schema": {
+              "enum": [
+                "OCCURRENCE",
+                "THIS_AND_FUTURE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "editScope",
+            "required": false,
+            "in": "query",
+            "description": "Alias of `scope`, matching the name PATCH uses.",
+            "schema": {
+              "enum": [
+                "OCCURRENCE",
+                "THIS_AND_FUTURE"
+              ],
               "type": "string"
             }
           }
@@ -3167,6 +3071,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The slot has finished, or somebody is reading it. For THIS_AND_FUTURE: the turn has already finished, or a later turn in the series is being read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3174,7 +3088,7 @@
             "bearer": []
           }
         ],
-        "summary": "Give up a time.\n\nThe reader may release their own, including one an admin assigned to them.\nAn admin may cancel anybody's.",
+        "summary": "Give up a time.\n\nThe reader may release their own, including one an admin assigned to them.\nAn admin may cancel anybody's.\n\nFor a recurring turn, `scope=THIS_AND_FUTURE` (or `editScope`, the same\nthing) cancels the rest of the series from this turn. It is refused (409)\nwhen this turn has already finished, or when a later turn in the series is\nbeing read right now. Cancelling a single turn (`OCCURRENCE`, the default)\nis not affected.",
         "tags": [
           "sehaj-path"
         ]
@@ -7143,42 +7057,6 @@
           "stateVersion"
         ]
       },
-      "SuggestedMember": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "displayLabel": {
-            "type": "string"
-          },
-          "hasAvatar": {
-            "type": "boolean"
-          },
-          "avatarUpdatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "userId",
-          "displayLabel",
-          "hasAvatar"
-        ]
-      },
-      "AddMemberDto": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "userId"
-        ]
-      },
       "SehajPathMember": {
         "type": "object",
         "properties": {
@@ -7580,6 +7458,10 @@
             "type": "string",
             "maxLength": 100,
             "example": "Asia/Kolkata"
+          },
+          "stopRepeating": {
+            "type": "boolean",
+            "description": "Stop repeating from this turn: the series ends before it, and this turn (with any new time) is kept as a one-time turn. Earlier turns are kept. Requires editScope THIS_AND_FUTURE and no repeat rule. The response is that NEW one-time turn, with its own id, not the occurrence id sent in the URL: use the returned slot and refetch the plan."
           }
         }
       },
@@ -8374,6 +8256,11 @@
             "minLength": 1,
             "maxLength": 80,
             "example": "sehaj-path-turn-updated"
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Original turn start for notification navigation; older apps ignore it.",
+            "format": "date-time"
           },
           "pathName": {
             "type": "string",

@@ -77,23 +77,21 @@ export const ChooseSlotStyles = StyleSheet.create({
   },
   title: {
     alignSelf: 'center',
-    marginBottom: UIConstants.RHYTHM,
     color: UIConstants.PRIMARY_COLOR,
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
     fontSize: UIConstants.SUBTITLE_FONT_SIZE,
   },
   sectionLabel: {
-    marginTop: UIConstants.RHYTHM + UIConstants.DIVIDER_HEIGHT * 4,
+    marginTop: UIConstants.RHYTHM * 1.5,
     color: UIConstants.PRIMARY_COLOR,
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
     fontSize: UIConstants.BODY_FONT_SIZE,
   },
   field: {
-    minHeight: UIConstants.PADDING * 4,
+    minHeight: UIConstants.RHYTHM * 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: UIConstants.RHYTHM,
     paddingHorizontal: UIConstants.PADDING,
     borderWidth: UIConstants.DIVIDER_HEIGHT,
     borderColor: UIConstants.INPUT_BORDER_COLOR,
@@ -108,6 +106,7 @@ export const ChooseSlotStyles = StyleSheet.create({
     textAlign: 'center',
   },
   repeatFieldText: { textAlign: 'left' },
+  repeatFieldIcon: { marginRight: UIConstants.RHYTHM },
   repeatFieldChevron: { transform: [{ rotate: '90deg' }] },
   timePickerField: {
     justifyContent: 'center',
@@ -142,7 +141,6 @@ export const ChooseSlotStyles = StyleSheet.create({
     justifyContent: 'flex-start',
     columnGap: UIConstants.RHYTHM,
     rowGap: UIConstants.RHYTHM,
-    marginTop: UIConstants.RHYTHM,
   },
   duration: {
     width: '30%',

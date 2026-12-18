@@ -3,6 +3,18 @@ import { Animated, PanResponder, useWindowDimensions } from 'react-native';
 
 const BACKDROP_FADE_DURATION = 180;
 const CLOSE_DURATION = 240;
+/**
+ * The sheet's slide runs on the JS driver, on purpose.
+ *
+ * With the new architecture on Android, a native-driven transform never
+ * reaches the shadow tree, so touch handling kept measuring the sheet where it
+ * started: off the bottom of the screen. The first tap on an option then
+ * counted as outside the option and did nothing, and only a second tap (after
+ * something re-rendered) applied the setting. Driving the slide from JS keeps
+ * the sheet's real position known. The backdrop fade has no touch target and
+ * stays native.
+ */
+const SHEET_USES_NATIVE_DRIVER = false;
 
 /**
  * Controls a modal bottom sheet's visibility, entrance/exit animation, and
@@ -32,7 +44,7 @@ export const useSelectionBottomSheet = () => {
     const animation = Animated.parallel([
       Animated.spring(translateY, {
         toValue: 0,
-        useNativeDriver: true,
+        useNativeDriver: SHEET_USES_NATIVE_DRIVER,
         bounciness: 0,
       }),
       Animated.timing(backdropOpacity, {
@@ -56,7 +68,7 @@ export const useSelectionBottomSheet = () => {
       Animated.timing(translateY, {
         toValue: screenHeightRef.current,
         duration: CLOSE_DURATION,
-        useNativeDriver: true,
+        useNativeDriver: SHEET_USES_NATIVE_DRIVER,
       }),
       Animated.timing(backdropOpacity, {
         toValue: 0,

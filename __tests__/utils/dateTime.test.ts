@@ -8,12 +8,20 @@ import {
   formatDateTime,
   formatPathCompletionDate,
   formatTime,
+  formatUpcomingTurnDay,
   isSameLocalDay,
   parseLegacyPathDate,
   startOfLocalWeek,
 } from '../../utils/dateTime';
 
 describe('shared Day.js date utilities', () => {
+  it('labels upcoming turns by local calendar day, including year boundaries', () => {
+    const now = new Date(2026, 11, 31, 23, 50);
+    expect(formatUpcomingTurnDay(new Date(2026, 11, 31, 23, 55), now)).toBe('Today');
+    expect(formatUpcomingTurnDay(new Date(2027, 0, 1, 0, 5), now)).toBe('Tomorrow');
+    expect(formatUpcomingTurnDay(new Date(2027, 0, 2, 9), now)).toBe('2 Jan 2027');
+  });
+
   it('keeps the existing calendar label format', () => {
     expect(formatCalendarDate(new Date(2026, 8, 23, 12), 'en-US')).toBe('Wed, Sep 23, 2026');
   });

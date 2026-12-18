@@ -1,6 +1,7 @@
 import React from 'react';
 import Svg, { Path } from 'react-native-svg';
 import type { SvgProps } from 'react-native-svg';
+import { UIConstants } from '@constants/UIConstants';
 import { scaledIconSize, useAppIconScale } from './useAppIconScale';
 
 /** Repeat control glyph used by the turn scheduling flow. */
@@ -15,9 +16,9 @@ export const RepeatIcon = (props: SvgProps) => {
       {...props}
     >
       <Path
-        d="M17 1.5 20.5 5 17 8.5M3.5 8.5V7A2 2 0 0 1 5.5 5h15M7 22.5 3.5 19 7 15.5M20.5 15.5V17a2 2 0 0 1-2 2h-15"
-        stroke="#11336A"
-        strokeWidth={1.7}
+        d="m17 2 4 4-4 4M3 12V9a3 3 0 0 1 3-3h15m-14 16-4-4 4-4m14-2v3a3 3 0 0 1-3 3H3"
+        stroke={UIConstants.PRIMARY_COLOR}
+        strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

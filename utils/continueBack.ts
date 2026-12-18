@@ -19,7 +19,7 @@ export type ContinueBackTarget =
  *
  * A follower is reopened only while that same reading is still live; reopening
  * a finished session would show a page that never moves. A turn this device was
- * driving is never reopened from here.
+ * driving is never reopened from here: it stays open underneath instead.
  */
 export const continueBackTarget = ({
   isFromPath,
@@ -46,4 +46,21 @@ export const continueBackTarget = ({
     return { kind: 'home' };
   }
   return { kind: 'reopen-reader', reader: { pathId, live } };
+};
+
+/**
+ * Whether a route is this device's own live reading of `pathId`: the reader
+ * that opened Progress/Streaks over itself and is still open underneath.
+ * Continue goes back to it rather than opening a second reader, whose new
+ * live connection would leave followers on "Reader has left" for good.
+ */
+export const isOwnLiveReader = (
+  route: { name: string; params?: object } | undefined,
+  pathId: number
+): boolean => {
+  if (route?.name !== 'Path') {
+    return false;
+  }
+  const params = route.params as Partial<ReaderParams> | undefined;
+  return params?.pathId === pathId && params.live?.driving === true;
 };

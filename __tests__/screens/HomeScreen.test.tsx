@@ -4,6 +4,16 @@ import { ScrollView } from 'react-native';
 import { Routes } from '../../constants';
 import { HomeScreen } from '../../screens/HomeScreen';
 
+let mockFontSizeIndex = 1;
+
+jest.mock('../../constants/FontSize', () => {
+  const actual = jest.requireActual('../../constants/FontSize');
+  return {
+    ...actual,
+    fontSizeIndexOf: jest.fn(() => mockFontSizeIndex),
+  };
+});
+
 jest.mock('../../store/hooks', () => ({
   useAppSelector: jest.fn(() => []),
   useAppDispatch: jest.fn(() => jest.fn()),
@@ -48,6 +58,10 @@ jest.mock('../../icons', () => ({
 }));
 
 describe('HomeScreen', () => {
+  beforeEach(() => {
+    mockFontSizeIndex = 1;
+  });
+
   it('opens the dedicated create-path screen', async () => {
     const navigation = { push: jest.fn() };
 
@@ -152,5 +166,46 @@ describe('HomeScreen', () => {
     });
 
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('returns Home to the top when the font size changes', async () => {
+    mockFontSizeIndex = 4;
+    const navigation = { push: jest.fn() };
+    const route = { key: 'Home-font-size', name: Routes.Home } as never;
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+
+    await act(async () => {
+      renderer = ReactTestRenderer.create(
+        <HomeScreen navigation={navigation as never} route={route} />
+      );
+    });
+
+    const scroll = renderer.root.findByType(ScrollView);
+    const scrollTo = jest.fn();
+    (scroll.instance as { scrollTo: jest.Mock }).scrollTo = scrollTo;
+
+    await act(async () => {
+      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 240 } } });
+      mockFontSizeIndex = 0;
+      renderer.update(<HomeScreen navigation={{ ...navigation } as never} route={route} />);
+    });
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+  });
+
+  it('keeps pull-to-refresh available when the Home content fits on screen', async () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = ReactTestRenderer.create(
+        <HomeScreen
+          navigation={{ push: jest.fn() } as never}
+          route={{ key: 'Home-no-overscroll', name: Routes.Home } as never}
+        />
+      );
+    });
+
+    const scroll = renderer.root.findByType(ScrollView);
+    expect(scroll.props.alwaysBounceVertical).toBe(true);
+    expect(scroll.props.overScrollMode).toBe('auto');
   });
 });

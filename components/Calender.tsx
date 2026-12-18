@@ -18,16 +18,18 @@ interface Props {
   onStreakUpdate?: (streakValue: number | null) => void;
 }
 
-const sharedDayToLegacy = (value: string): string | null => {
-  // New servers return a date-only group key. Parse it in UTC so it can never
-  // move to the previous/next day on this device. Keep accepting the older
-  // timestamp response during a rolling API deployment.
+export const sharedDayToLegacy = (value: string): string | null => {
+  // Reading days are UTC calendar days on the server. A date-only key is read
+  // as is; a timestamp is read by its UTC date too, never the phone's. Read
+  // locally, a day recorded just after midnight in India (still the previous
+  // day in UTC) showed as the next day, so a real day vanished from the
+  // calendar and the streak dropped once the server answered.
   const canonical = dayjs.utc(value, 'YYYY-MM-DD', true);
   if (canonical.isValid()) {
     return canonical.format('D-MMMM-YYYY');
   }
-  const legacyTimestamp = dayjs(value);
-  return legacyTimestamp.isValid() ? legacyTimestamp.format('D-MMMM-YYYY') : null;
+  const timestamp = dayjs.utc(value);
+  return timestamp.isValid() ? timestamp.format('D-MMMM-YYYY') : null;
 };
 
 export const Calender = ({ pathId, sharedPathId, streak, onStreakUpdate }: Props) => {

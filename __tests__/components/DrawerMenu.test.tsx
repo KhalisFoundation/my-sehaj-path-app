@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { Modal, Platform } from 'react-native';
+import { Alert, Modal, Platform } from 'react-native';
 import { Provider } from 'react-redux';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { DrawerMenu } from '../../components/DrawerMenu';
 import { Constants } from '../../constants';
 import { store } from '../../store';
+import { setSignedIn, setSignedOut } from '../../store/slices/authSlice';
+import { hydrateEmptySync, markSettingsDirty } from '../../store/slices/syncSlice';
+import { setOnline } from '../../store/slices/networkSlice';
 
 jest.mock('../../icons', () => new Proxy({}, { get: () => () => null }));
 jest.mock('../../icons/Donation.icon', () => ({ DonationIcon: () => null }));
@@ -39,6 +42,34 @@ afterEach(() => {
 });
 
 describe('choosing a destination in the drawer', () => {
+  it('blocks offline logout with pending changes without clearing the account', async () => {
+    store.dispatch(hydrateEmptySync());
+    store.dispatch(
+      setSignedIn({
+        token: 'token',
+        email: 'reader@example.com',
+        firstname: 'Reader',
+        lastname: '',
+      })
+    );
+    store.dispatch(markSettingsDirty({ at: Date.now() }));
+    store.dispatch(setOnline(false));
+    const alert = jest.spyOn(Alert, 'alert');
+    const view = render(<Harness onNavigate={jest.fn()} />);
+    fireEvent.press(view.getByLabelText(Constants.LOGOUT));
+    expect(alert).toHaveBeenCalledWith(
+      'No internet connection',
+      expect.any(String),
+      expect.any(Array)
+    );
+    expect(store.getState().auth.status).toBe('signedIn');
+    expect(store.getState().sync.pendingSettingsUpdatedAt).not.toBeNull();
+    view.unmount();
+    store.dispatch(setOnline(true));
+    store.dispatch(setSignedOut());
+    store.dispatch(hydrateEmptySync());
+    alert.mockRestore();
+  });
   it('opens it only once the drawer has finished closing', async () => {
     // Navigating first left the drawer's full-screen layer over the new screen
     // for the whole close animation: Settings appeared under a white veil with

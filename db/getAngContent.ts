@@ -49,7 +49,10 @@ const toPathContent = (ang: Ang, angNumber: number): PathContent => ({
   })),
 });
 
-export const getAngContent = async (angNumber: number): Promise<AngContentResult> => {
+export const getAngContent = async (
+  angNumber: number,
+  onNetworkFallback?: () => void
+): Promise<AngContentResult> => {
   // A brand-new path is stored at ang 0 until its first reading checkpoint.
   // Ang 0 is a valid progress sentinel, but it is not a real page in BaniDB.
   // Resolve it here at the shared read boundary so initial, preview, and live
@@ -78,6 +81,7 @@ export const getAngContent = async (angNumber: number): Promise<AngContentResult
 
   // Missing/corrupt DB → API mode. The caller checks connectivity only if this
   // fallback fails, so downloaded content is never delayed by a network check.
+  onNetworkFallback?.();
   const api = await BaniDB(requestedAng);
   return { ...api, source: 'api' };
 };

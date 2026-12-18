@@ -92,7 +92,7 @@ export const SelectionSheetSettingItemStyles = StyleSheet.create({
   },
   optionText: {
     // One step below the sheet title, so the title reads as the heading.
-    fontSize: UIConstants.BODY_FONT_SIZE,
+    fontSize: UIConstants.SMALL_FONT_SIZE,
     fontFamily: font.Baloo_Paaji_2_Regular,
     color: UIConstants.PRIMARY_COLOR,
   },

@@ -3,6 +3,8 @@ import { Provider } from 'react-redux';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import {
   clearTurnPlanCache,
+  MIN_SLOT_HEIGHT,
+  readableTimelineFrame,
   TurnsTab,
   timelineFrameFor,
   visibleSlotsForDay,
@@ -10,7 +12,8 @@ import {
 import { store } from '../../store';
 import { loadPlan } from '../../store/groupApi';
 import type { SehajPathSlot } from '../../api/generated/types.gen';
-import { formatTime } from '../../utils/dateTime';
+import { dayjs, formatTime } from '../../utils/dateTime';
+import { notifyPlanRefresh } from '../../store/planEvents';
 import { pinClock, unpinClock } from '../fixtures/pinClock';
 
 jest.mock('../../store/groupApi', () => ({ loadPlan: jest.fn() }));
@@ -109,6 +112,21 @@ describe('TurnsTabs', () => {
     expect(timelineFrameFor(secondDay[0]).height).toBeCloseTo((5 / 60) * 100);
   });
 
+  it('draws a turn with only a few minutes on the day at least one line tall', () => {
+    const dayHeight = 24 * 100;
+    // 11:58 PM to midnight: about 3px on the timeline.
+    const lastMinutes = readableTimelineFrame({ top: dayHeight - 3, height: 3 });
+    expect(lastMinutes.height).toBe(MIN_SLOT_HEIGHT);
+    expect(lastMinutes.top).toBe(dayHeight - MIN_SLOT_HEIGHT);
+    // Midnight to 12:02 AM grows down from the top.
+    expect(readableTimelineFrame({ top: 0, height: 3 })).toEqual({
+      top: 0,
+      height: MIN_SLOT_HEIGHT,
+    });
+    // A normal turn is unchanged.
+    expect(readableTimelineFrame({ top: 700, height: 100 })).toEqual({ top: 700, height: 100 });
+  });
+
   it('renders a booked turn in the selected day timeline', async () => {
     loadPlanMock.mockResolvedValue({
       ok: true,
@@ -121,6 +139,18 @@ describe('TurnsTabs', () => {
     // ("7:00 AM" in en-US, "7:00 am" in en-IN), so a literal would only pass
     // on some machines.
     expect(await findByText(`${formatTime(at(7))} - ${formatTime(at(8))}`)).toBeTruthy();
+  });
+
+  it('shows a confirmed booking on its chosen day before the plan refresh resolves', async () => {
+    const path = 'instant-booking';
+    const view = renderTab({ sehajPathId: path });
+    await view.findByText('No turns yet');
+    loadPlanMock.mockImplementation(() => new Promise(() => {}));
+    const booked = slot({ sehajPathId: path, startsAt: at(8, 1), endsAt: at(9, 1) });
+    act(() =>
+      notifyPlanRefresh(path, new Date(booked.startsAt), { slot: booked, recurring: false })
+    );
+    expect(view.getByText('Inder Singh')).toBeTruthy();
   });
 
   it('shows the cached plan immediately while refreshing the same version', async () => {
@@ -162,10 +192,32 @@ describe('TurnsTabs', () => {
     expect(queryByText('Cancelled')).toBeNull();
   });
 
+  it('shows a newly booked overnight turn on today after refresh even with the same path version', async () => {
+    const view = renderTab({ sehajPathId: 'overnight-path' });
+    await view.findByText('No turns yet');
+    const start = at(23);
+    const end = at(1, 1);
+    loadPlanMock.mockResolvedValue({
+      ok: true,
+      data: { stateVersion: 1, slots: [slot({ startsAt: start, endsAt: end })] },
+    } as never);
+    act(() => notifyPlanRefresh('overnight-path', new Date(start)));
+    const label = (value: string) => `${dayjs(value).format('D MMM')}, ${formatTime(value)}`;
+    expect(await view.findByText(`${label(start)} - ${label(end)}`)).toBeTruthy();
+  });
+
   it('opens the booking sheet from Add turn', async () => {
     const { findByText } = renderTab();
     fireEvent.press(await findByText('Add turn'));
     expect(onBookSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('books from the day showing in the calendar when Add turn is tapped', async () => {
+    const picked = new Date();
+    picked.setDate(picked.getDate() + 3);
+    const { findByText } = renderTab({ initialStartsAt: picked.toISOString() });
+    fireEvent.press(await findByText('Add turn'));
+    expect(onBookSlot).toHaveBeenCalledWith(undefined, dayjs(picked).startOf('day').toDate());
   });
 
   it('opens the booking sheet when an empty timeline area is tapped', async () => {

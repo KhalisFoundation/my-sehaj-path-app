@@ -246,13 +246,13 @@ describe('onCheckpoint / onReconnect', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('confirms a scroll-only checkpoint uploaded on reconnect', async () => {
+  it('uploads a scroll-only checkpoint silently on reconnect', async () => {
     mockState.sync.meta = { 1: { onServer: true } };
     mockState.sync.scrollDirty = { 1: 123 };
 
     await onReconnect();
 
-    expect(mockDispatch).toHaveBeenCalledWith(
+    expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: requestSyncConfirmation.type })
     );
   });
@@ -311,13 +311,13 @@ describe('onScreenBlur (reader scroll checkpoint)', () => {
     expect(mockFlushNow).toHaveBeenCalledTimes(1); // still a checkpoint flush
   });
 
-  it('requests a notification for a scroll-only Home leave', async () => {
+  it('uploads a scroll-only Home leave without a notification', async () => {
     mockState.sync.meta = { 1: { onServer: true } };
     mockState.sync.scrollDirty = { 1: 123 }; // only scrolled — no real edit
 
     await onScreenBlur();
 
-    expect(mockDispatch).toHaveBeenCalledWith(
+    expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: requestSyncConfirmation.type })
     );
     const promoted = mockState.sync.pathOps[1] as { localUpdatedAt: number };
@@ -325,7 +325,7 @@ describe('onScreenBlur (reader scroll checkpoint)', () => {
     expect(mockFlushNow).toHaveBeenCalled(); // but the scroll IS still flushed
   });
 
-  it('announces a scroll-only leave the SAME way whether or not the debounce landed', async () => {
+  it('keeps a scroll-only leave silent whether or not the debounce landed', async () => {
     // Device report: scroll, press Home, and the notice appeared only sometimes
     // — and almost never in paragraph mode. The two states below are the same
     // user action, differing only in whether the debounced scroll checkpoint had
@@ -346,18 +346,18 @@ describe('onScreenBlur (reader scroll checkpoint)', () => {
     };
 
     // A) debounce landed: only a dirty scroll remains.
-    expect(await confirmed({ scrollDirty: { 1: 123 } })).toBe(true);
+    expect(await confirmed({ scrollDirty: { 1: 123 } })).toBe(false);
     // B) debounce did not land: the leave-save created a real op.
-    expect(await confirmed({ pathOps: { 1: { kind: 'update', localUpdatedAt: 5 } } })).toBe(true);
+    expect(await confirmed({ pathOps: { 1: { kind: 'update', localUpdatedAt: 5 } } })).toBe(false);
   });
 
-  it('confirms when leaving after a real edit (a pending path op)', async () => {
+  it('silently syncs when leaving after a real edit (a pending path op)', async () => {
     mockState.sync.meta = { 1: { onServer: true } };
     mockState.sync.pathOps = { 1: { kind: 'update', localUpdatedAt: 5 } }; // a real save
 
     await onScreenBlur();
 
-    expect(mockDispatch).toHaveBeenCalledWith(
+    expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: requestSyncConfirmation.type })
     );
   });

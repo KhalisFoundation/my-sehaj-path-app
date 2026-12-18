@@ -27,9 +27,7 @@ export const Constants: Constant = {
   CREATE_PATH_ADD_MEMBER_LOGIN_TITLE: 'Login to invite others',
   CREATE_PATH_ADD_MEMBER_LOGIN_MESSAGE:
     'Login to share this path with other readers and invite them to read with you.',
-  ENABLE_IN_APP_MEMBER_ADD: false,
   ONLY_MEMBER: 'I am the only member',
-  SHARE_LINK_TO_ADD_MEMBERS: 'Share the link to add members.',
   INVITE_MEMBER_TITLE: 'Invite a member',
   INVITE_ACCEPT_EYEBROW: 'You’ve been invited to read',
   INVITE_WAITING_FOR_ACCOUNT_SWITCH:
@@ -125,7 +123,6 @@ export const Constants: Constant = {
   UPDATE_THIS_TURN: 'Update this turn',
   UPDATE_THIS_TURN_DESCRIPTION: 'Only this scheduled turn will change.',
   UPDATE_THIS_AND_FOLLOWING_TURNS: 'Update this and following turns',
-  UPDATE_FOLLOWING_NEW_REPEAT_DESCRIPTION: 'The new repeat schedule applies from this turn onward.',
   UPDATE_FOLLOWING_DESCRIPTION: 'Past turns and already booked turns stay unchanged.',
   DELETING_TURN: 'Deleting…',
   ADD_TURN_TITLE: 'Add a turn',

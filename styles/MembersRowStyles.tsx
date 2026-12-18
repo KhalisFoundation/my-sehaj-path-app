@@ -103,17 +103,6 @@ export const MembersRowStyles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 24,
   },
-  primaryAction: {
-    backgroundColor: UIConstants.PRIMARY_COLOR,
-    borderRadius: 10,
-    alignItems: 'center',
-    paddingVertical: 16,
-  },
-  primaryActionText: {
-    fontFamily: font.Baloo_Paaji_2_Medium,
-    fontSize: 18,
-    color: 'white',
-  },
   secondaryAction: {
     borderWidth: 1,
     borderColor: UIConstants.PRIMARY_COLOR,
@@ -137,12 +126,6 @@ export const MembersRowStyles = StyleSheet.create({
   inviteHint: {
     color: UIConstants.MUTED_TEXT_COLOR,
     fontFamily: font.Baloo_Paaji_2_Regular,
-    fontSize: 15,
-    textAlign: 'center',
-  },
-  inviteExpired: {
-    color: '#A3341F',
-    fontFamily: font.Baloo_Paaji_2_Medium,
     fontSize: 15,
     textAlign: 'center',
   },
