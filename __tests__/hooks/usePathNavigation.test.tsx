@@ -95,6 +95,12 @@ describe('usePathNavigation', () => {
 
     await act(async () => result.current.handleGoBack());
     await pressAlert('Without Saving');
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        })
+    );
 
     // The checkpoint is disarmed BEFORE navigating, or it fires on the way out.
     expect(suppressLeaveSave).toHaveBeenCalledTimes(1);
@@ -120,6 +126,31 @@ describe('usePathNavigation', () => {
     // The checkpoint must NOT be disarmed here — this path wants the write.
     expect(suppressLeaveSave).not.toHaveBeenCalled();
     expect(setIsAngNavigation).toHaveBeenCalledWith(false);
+    expect(popTo).toHaveBeenCalledWith('Home');
+  });
+
+  it('switches the back guard off before leaving a jump back to the saved ang', async () => {
+    // Saved ang is 10 and the reader jumped back to 10: no question to ask.
+    // Leaving with the guard still on got stuck, from back and from the drawer.
+    const { setIsAngNavigation, persistCurrentScroll, popTo, result } = setup({
+      isAngNavigation: true,
+      pathAng: 10,
+    });
+
+    await act(async () => result.current.handleGoBack());
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        })
+    );
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(persistCurrentScroll).toHaveBeenCalledTimes(1);
+    expect(setIsAngNavigation).toHaveBeenCalledWith(false);
+    expect(setIsAngNavigation.mock.invocationCallOrder[0]).toBeLessThan(
+      popTo.mock.invocationCallOrder[0]
+    );
     expect(popTo).toHaveBeenCalledWith('Home');
   });
 });
