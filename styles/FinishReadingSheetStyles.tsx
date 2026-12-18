@@ -24,12 +24,11 @@ export const FinishReadingSheetStyles = StyleSheet.create({
   },
   scroll: { flexGrow: 0 },
   content: {
-    paddingVertical: 26,
+    paddingVertical: UIConstants.RHYTHM * 2,
     paddingHorizontal: UIConstants.RHYTHM * 2,
     alignItems: 'center',
-    gap: 4,
+    gap: UIConstants.RHYTHM * 0.5,
   },
-
   tick: {
     width: 74,
     height: 74,
@@ -37,43 +36,43 @@ export const FinishReadingSheetStyles = StyleSheet.create({
     backgroundColor: '#E4F1E6',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: UIConstants.RHYTHM * 0.5,
   },
   tickMark: { fontSize: 34, color: '#2E7D46' },
   title: {
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
     fontSize: 20,
     color: UIConstants.PRIMARY_COLOR,
-    marginBottom: 10,
+    marginBottom: UIConstants.RHYTHM * 0.5,
     textAlign: 'center',
   },
-
   label: {
     fontFamily: font.Baloo_Paaji_2_Regular,
     fontSize: 14,
     color: '#4A5F84',
-    marginTop: 8,
   },
-  // Tabular figures so 745 and 752 do not shift width against each other.
   figure: {
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
     fontSize: 32,
     color: UIConstants.PRIMARY_COLOR,
-    fontVariant: ['tabular-nums'],
+    lineHeight: 40,
   },
-
-  readRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 2 },
+  readRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', gap: 12 },
   readCount: {
     fontFamily: font.Baloo_Paaji_2_Extra_Bold,
     fontSize: 40,
     color: UIConstants.PRIMARY_COLOR,
-    fontVariant: ['tabular-nums'],
+    lineHeight: 53,
   },
   readRule: { width: 1, height: 40, backgroundColor: '#C9D3E4' },
-  readUnit: { fontFamily: font.Baloo_Paaji_2_Regular, fontSize: 14, color: '#4A5F84' },
-
+  readUnit: {
+    fontFamily: font.Baloo_Paaji_2_Regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#4A5F84',
+  },
   confirm: {
-    alignSelf: 'stretch',
+    alignSelf: 'center',
     backgroundColor: UIConstants.PRIMARY_COLOR,
     borderRadius: 26,
     paddingVertical: 15,
@@ -81,6 +80,8 @@ export const FinishReadingSheetStyles = StyleSheet.create({
     marginTop: 20,
     minHeight: 52,
     justifyContent: 'center',
+    maxWidth: 350,
+    width: '100%',
   },
   confirmText: { fontFamily: font.Baloo_Paaji_2_Extra_Bold, fontSize: 17, color: 'white' },
   disabled: { opacity: 0.6 },
