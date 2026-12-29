@@ -51,6 +51,7 @@ interface Props {
   drawerVisible: boolean;
   onCloseDrawer: () => void;
   onNavigateDrawer: (route: string) => void;
+  onDrawerClosed?: () => void;
   pathId: number;
   onGoToAng: () => void;
   onSave: () => void;
@@ -97,6 +98,7 @@ export const PathScreenOverlays = ({
   drawerVisible,
   onCloseDrawer,
   onNavigateDrawer,
+  onDrawerClosed,
   pathId,
   onGoToAng,
   onSave,
@@ -169,6 +171,7 @@ export const PathScreenOverlays = ({
         isVisible={drawerVisible}
         onClose={onCloseDrawer}
         onNavigate={onNavigateDrawer}
+        onClosed={onDrawerClosed}
         currentRoute={Routes.Path}
         pathId={pathId}
         onGoToAngPress={onGoToAng}

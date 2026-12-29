@@ -1,7 +1,7 @@
 export { useInternet } from './useInternet';
 export { useSetting } from './useSetting';
 export { useNavigation } from './useNavigation';
-export { usePathNavigation } from './usePathNavigation';
+export { isBackAction, useJumpedAngBackGuard, usePathNavigation } from './usePathNavigation';
 export { useScrollToSavedPath } from './useScrollToSavedPath';
 export { useLiveReading } from './useLiveReading';
 export { useReadingSession } from './useReadingSession';
