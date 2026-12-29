@@ -25,6 +25,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'JoinPath'>;
 
 type Stage =
   | { name: 'loading' }
+  | { name: 'switching-account' }
   | { name: 'ready'; pathId: string; pathName: string; memberCount: number }
   | { name: 'joining'; pathId: string; pathName: string; memberCount: number }
   | { name: 'member'; pathId: string; pathName: string }
@@ -104,6 +105,11 @@ export const JoinPath = ({ route, navigation }: Props) => {
       syncAccount !== null &&
       syncAccount !== authEmail
     ) {
+      // Not the plain spinner: the switch may not happen now (the reader
+      // chose "Continue offline", or a restore needs recovering first), and a
+      // spinner with no button left them stuck. There is no header back
+      // button, and an invite opened cold has nothing behind it.
+      setStage({ name: 'switching-account' });
       return;
     }
     if (authStatus === 'signedIn' && authEmail && syncAccount !== authEmail) {
@@ -218,6 +224,18 @@ export const JoinPath = ({ route, navigation }: Props) => {
       <View style={styles.centered}>
         <ActivityIndicator />
         <Text style={styles.body}>Opening this Sehaj Path…</Text>
+      </View>
+    );
+  }
+
+  if (stage.name === 'switching-account') {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator />
+        <Text style={styles.body}>{Constants.INVITE_WAITING_FOR_ACCOUNT_SWITCH}</Text>
+        <TouchableOpacity style={styles.secondary} onPress={goHome} accessibilityRole="button">
+          <Text style={styles.secondaryText}>{Constants.NOT_NOW}</Text>
+        </TouchableOpacity>
       </View>
     );
   }
