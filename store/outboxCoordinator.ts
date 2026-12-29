@@ -674,7 +674,9 @@ export const createOutboxCoordinator = (
     if (outcome === 'network') {
       noteFailure('network', 'network or server failure');
       scheduleBackoff();
-      store.dispatch(setSyncError('network')); // also sets status = 'error'
+      // Keep retry/error semantics unchanged; only defer the background notice
+      // while an already-scheduled retry still has a chance to succeed.
+      store.dispatch(setSyncError('network', backoffTimer === null));
       return;
     }
     if (outcome === 'permanent') {

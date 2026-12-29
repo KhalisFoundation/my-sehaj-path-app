@@ -27,6 +27,12 @@ export const ContinueScreenStyles = StyleSheet.create({
   backgroundImage: {
     flex: 1,
   },
+  scrollView: {
+    flex: 1,
+    backgroundColor: UIConstants.SCREEN_OVERLAY,
+    borderWidth: 4,
+    borderColor: UIConstants.SCREEN_BORDER_COLOR,
+  },
   scrollContainer: {
     flexGrow: 1,
   },
@@ -42,18 +48,11 @@ export const ContinueScreenStyles = StyleSheet.create({
     textAlign: 'center',
   },
   container: {
-    backgroundColor: UIConstants.SCREEN_OVERLAY,
-    // This screen is inside a ScrollView. A fixed height clips the member
-    // summary when its count arrives asynchronously and the sentence wraps
-    // onto a second line; minimum height preserves the full-screen layout
-    // while allowing content to grow naturally.
     minHeight: '100%',
     paddingTop: UIConstants.PADDING * 2,
     paddingHorizontal: UIConstants.PADDING * 1.5,
     paddingBottom: UIConstants.PADDING,
     gap: UIConstants.RHYTHM,
-    borderWidth: 4,
-    borderColor: UIConstants.SCREEN_BORDER_COLOR,
   },
   navContainer: {
     flexDirection: 'row',
@@ -65,10 +64,13 @@ export const ContinueScreenStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  tabsScroll: {
+    flexGrow: 0,
+    marginTop: UIConstants.RHYTHM,
+  },
   tabsContainer: {
     flexDirection: 'row',
     gap: UIConstants.RHYTHM,
-    marginTop: UIConstants.RHYTHM,
   },
   tabActive: {
     borderBottomWidth: 3,
@@ -170,15 +172,14 @@ export const ContinueScreenStyles = StyleSheet.create({
     borderColor: UIConstants.DIVIDER_SECONDARY,
     padding: UIConstants.PADDING,
   },
-  upcomingTurnDay: {
-    color: UIConstants.PRIMARY_COLOR,
-    fontFamily: font.Baloo_Paaji_2_Medium,
-    fontSize: UIConstants.BODY_FONT_SIZE,
+  upcomingTurnHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    columnGap: UIConstants.RHYTHM,
   },
-  upcomingTurnTime: {
-    position: 'absolute',
-    top: UIConstants.PADDING,
-    right: UIConstants.PADDING,
+  upcomingTurnLabel: {
+    maxWidth: '100%',
     color: UIConstants.PRIMARY_COLOR,
     fontFamily: font.Baloo_Paaji_2_Medium,
     fontSize: UIConstants.BODY_FONT_SIZE,
@@ -326,10 +327,9 @@ export const ContinueScreenStyles = StyleSheet.create({
     position: 'relative',
   },
   streakIcon: {
-    width: 72,
+    width: 30,
     height: 72,
-    position: 'relative',
-    right: 20,
+    resizeMode: 'cover',
     shadowColor: '#EEEFAD4D',
     shadowOffset: {
       width: 0,

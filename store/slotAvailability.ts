@@ -63,12 +63,18 @@ export const earliestBookableStart = ({
   slots,
   durationMinutes,
   now = new Date(),
+  notBefore,
 }: {
   slots: SehajPathSlot[];
   durationMinutes: number;
   now?: Date;
+  /** Start looking here instead, when it is later than the booking lead time. */
+  notBefore?: Date;
 }): Date => {
   let candidate = ceilToLocalMinute(addMinutes(now, MINIMUM_BOOKING_LEAD_MINUTES));
+  if (notBefore && isAfter(notBefore, candidate)) {
+    candidate = ceilToLocalMinute(notBefore);
+  }
   const blockingSlots = slots
     .filter((slot) => BLOCKING.has(slot.status))
     .sort((left, right) => asLocalDateTime(left.startsAt).diff(right.startsAt));

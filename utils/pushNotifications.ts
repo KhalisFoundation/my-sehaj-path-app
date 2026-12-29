@@ -73,9 +73,11 @@ export const isTurnNotificationType = (value: unknown): boolean => {
     normalised === 'sehaj-path-turn-updated' ||
     normalised === 'sehaj-path-turn-cancelled' ||
     normalised === 'sehaj-path-turn-reminder' ||
+    normalised === 'sehaj-path-turn-booked' ||
     normalised === 'turn-updated' ||
     normalised === 'turn-cancelled' ||
-    normalised === 'turn-reminder'
+    normalised === 'turn-reminder' ||
+    normalised === 'turn-booked'
   );
 };
 

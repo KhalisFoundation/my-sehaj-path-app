@@ -54,6 +54,7 @@ export const TurnsTabStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: UIConstants.BORDER_RADIUS * 2,
+    overflow: 'hidden',
   },
   weekDateCircleSelected: {
     backgroundColor: UIConstants.PRIMARY_COLOR,
@@ -242,7 +243,7 @@ export const TurnsTabStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
-    marginVertical: UIConstants.RHYTHM * 2,
+    marginTop: UIConstants.RHYTHM,
     minWidth: UIConstants.PADDING * 10,
     minHeight: UIConstants.PADDING * 4,
     paddingHorizontal: UIConstants.PADDING * 2,

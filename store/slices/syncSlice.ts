@@ -65,6 +65,8 @@ export interface SyncState {
   // Runtime-only (never persisted):
   status: 'idle' | 'flushing' | 'error';
   lastError: string | null;
+  /** Presentation only; false while the outbox still has an automatic retry scheduled. */
+  errorIsFinal?: boolean;
   recoveryNeeded: boolean;
   /** Runtime-only recovery choice notice shown by SyncStatusNotice. */
   recoveryRestoreStatus?: 'idle' | 'restoring' | 'restored' | 'paused';
@@ -89,11 +91,8 @@ export interface SyncState {
   /**
    * True when the NEXT successful drain should confirm itself to the user.
    *
-   * Success is only worth announcing when the user did something that implies
-   * they want to know it landed — tapping Sync now, or leaving a path. The
-   * outbox also drains on a debounce while someone is simply reading, and a
-   * toast on every one of those is noise. Failures are always shown, requested
-   * or not. Runtime-only.
+   * Only explicit Sync now requests announce progress and success. Automatic
+   * sync stays silent; terminal failures still report an error. Runtime-only.
    */
   confirmNextSync: boolean;
   /**
@@ -156,6 +155,7 @@ const advance = (proposed: number, previous: number): number => Math.max(propose
 const resetRuntime = (state: SyncState) => {
   state.status = 'idle';
   state.lastError = null;
+  state.errorIsFinal = true;
   state.recoveryNeeded = false;
   state.recoveryRestoreStatus = 'idle';
   state.syncPopupAnswered = false;
@@ -438,9 +438,13 @@ export const syncSlice = createSlice({
     setSyncStatus: (state, action: PayloadAction<SyncState['status']>) => {
       state.status = action.payload;
     },
-    setSyncError: (state, action: PayloadAction<string | null>) => {
-      state.lastError = action.payload;
-      state.status = action.payload ? 'error' : state.status;
+    setSyncError: {
+      reducer: (state, action: PayloadAction<string | null, string, { final: boolean }>) => {
+        state.lastError = action.payload;
+        state.errorIsFinal = action.meta.final;
+        state.status = action.payload ? 'error' : state.status;
+      },
+      prepare: (error: string | null, final = true) => ({ payload: error, meta: { final } }),
     },
     setRecoveryRestoreStatus: (
       state,

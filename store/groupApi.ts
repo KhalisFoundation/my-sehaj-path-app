@@ -4,13 +4,11 @@ import {
   sehajPathInvitesControllerResolve,
   sehajPathMembersControllerEnableSharing,
   sehajPathInvitesControllerJoin,
-  sehajPathMembersControllerAddMember,
   sehajPathMembersControllerListMembers,
   sehajPathMembersControllerRename,
   sehajPathMembersControllerRemove,
   sehajPathMembersControllerSetRole,
   sehajPathMembersControllerSharedReadingDays,
-  sehajPathMembersControllerSuggestedMembers,
   sehajPathSessionsControllerCurrent,
   sehajPathSessionsControllerCheckpoint,
   sehajPathSessionsControllerFinish,
@@ -120,29 +118,25 @@ export const reportUnexpectedGroupRefusal = <T>(
   });
 };
 
-/** A person the current admin has already shared another path with. */
-export interface SuggestedMember {
-  userId: string;
-  displayLabel: string;
-  hasAvatar: boolean;
-  avatarUpdatedAt?: string | null;
-}
-
 /**
  * Pull the server's own message out of an error body.
  *
- * The API writes these for the person reading the screen, so showing it beats
- * anything generic this layer could invent. Falls back only when the body is
- * not the shape we expect — an HTML error page from a proxy, say.
+ * The API writes its own refusals for the person reading the screen ("That
+ * time overlaps a slot already booked"), so showing those beats anything
+ * generic this layer could invent. Falls back when the body is not that shape —
+ * an HTML error page from a proxy, say.
+ *
+ * It also falls back for request validation. Those come back as an ARRAY of
+ * class-validator messages ("property stopRepeating should not exist",
+ * "startsAt must be a Date"): written for developers, and only possible when
+ * the app and the API disagree about a request, e.g. an app ahead of the
+ * deployed API. The person should see "could not update that turn", not a
+ * field name.
  */
 const messageFrom = (error: unknown, fallback: string): string => {
   const body = error as { message?: unknown } | null;
   if (typeof body?.message === 'string' && body.message.length > 0) {
     return body.message;
-  }
-  if (Array.isArray(body?.message) && typeof body.message[0] === 'string') {
-    // class-validator returns an array of messages; the first is the specific one.
-    return body.message[0];
   }
   return fallback;
 };
@@ -446,27 +440,6 @@ export const listSharedReadingDays = (
     })
   );
 
-/** Previous collaborators, scoped to the current admin and this target path. */
-export const listSuggestedMembers = (): Promise<GroupResult<SuggestedMember[]>> =>
-  call('Could not load people you have read with.', (headers) =>
-    sehajPathMembersControllerSuggestedMembers({
-      headers,
-    })
-  );
-
-/** Add one suggested collaborator as an active member, idempotently. */
-export const addMember = (
-  sehajPathId: string,
-  userId: string
-): Promise<GroupResult<SehajPathMember>> =>
-  call('Could not add this member.', (headers) =>
-    sehajPathMembersControllerAddMember({
-      path: { sehajPathId },
-      body: { userId },
-      headers,
-    })
-  );
-
 /**
  * Where a member's picture lives.
  *
@@ -567,7 +540,9 @@ export const updateSlot = (
   startsAt: Date,
   endsAt: Date,
   editScope?: 'OCCURRENCE' | 'THIS_AND_FUTURE',
-  recurrence?: Pick<UpdateSlotDto, 'recurrenceRule' | 'recurrenceTimezone'>
+  recurrence?: Pick<UpdateSlotDto, 'recurrenceRule' | 'recurrenceTimezone'>,
+  /** End the series before this turn and keep this turn as a one-time turn. */
+  stopRepeating?: boolean
 ): Promise<GroupResult<SehajPathSlot>> =>
   call('Could not update that turn.', (headers) =>
     sehajPathSlotsControllerUpdate({
@@ -577,6 +552,7 @@ export const updateSlot = (
         endsAt: endsAt.toISOString(),
         ...(editScope ? { editScope } : {}),
         ...(recurrence ?? {}),
+        ...(stopRepeating ? { stopRepeating: true } : {}),
       },
       headers,
     })

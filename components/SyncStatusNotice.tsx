@@ -7,9 +7,8 @@ import { OfflineCloudIcon, SyncedCheckIcon } from '../icons';
 import { isApiConfigured } from '@api/config';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { clearSyncConfirmation, setRecoveryRestoreStatus } from '../store/slices/syncSlice';
-import { isSilentPathOp } from '../store/syncWork';
 
-type Phase = 'hidden' | 'online' | 'syncing' | 'done' | 'error';
+type Phase = 'hidden' | 'syncing' | 'done' | 'error';
 type RecoveryNotice = 'idle' | 'restoring' | 'restored' | 'paused';
 type RenderedPhase = Phase | 'offline' | Exclude<RecoveryNotice, 'idle'>;
 
@@ -36,11 +35,10 @@ const STALL_AFTER_MS = 20_000;
  */
 const DONE_DISMISS_MS = 2000;
 const ERROR_DISMISS_MS = 4000;
-const OFFLINE_DISMISS_MS = 3000;
-/** Let the reconnect acknowledgement be read before beginning its sync status. */
-const ONLINE_VISIBLE_MS = 500;
 const ENTER_DURATION_MS = 220;
 const EXIT_DURATION_MS = 180;
+/** How long "No internet connection" shows after the connection drops. */
+const OFFLINE_DISMISS_MS = 3000;
 
 /**
  * One small, non-blocking status line for cloud sync.
@@ -48,11 +46,8 @@ const EXIT_DURATION_MS = 180;
  * It behaves as a state machine rather than a set of independent toasts:
  * *syncing → synced*, or *syncing → unable to sync*.
  *
- * It speaks only when a sync **carries something** — queued work to upload, or a
- * sync the user explicitly asked for — and then only if that takes long enough
- * to be worth mentioning. A routine refresh that finds nothing new stays silent
- * however long it takes, which is what keeps landing on Home from confirming a
- * sync that did nothing.
+ * Only an explicitly requested sync announces progress and success. Automatic
+ * uploads and refreshes remain silent, reporting errors only after retries end.
  *
  * Whatever it starts, it finishes: once "Syncing…" appears the outcome is always
  * reported, because a spinner that vanishes unresolved is worse than none.
@@ -74,6 +69,7 @@ const SyncStatusNoticeComponent = () => {
   const signingIn = useAppSelector((state) => state.auth.signingIn);
   const confirmNextSync = useAppSelector((state) => state.sync.confirmNextSync);
   const lastError = useAppSelector((state) => state.sync.lastError);
+  const errorIsFinal = useAppSelector((state) => state.sync.errorIsFinal !== false);
   const recoveryNotice = useAppSelector(
     (state) => (state.sync.recoveryRestoreStatus ?? 'idle') as RecoveryNotice
   );
@@ -93,14 +89,6 @@ const SyncStatusNoticeComponent = () => {
   // should not announce itself. Settings sync is also deliberately silent:
   // changing a preference still reaches the server, but it should not interrupt
   // somebody who is simply adjusting the reader.
-  const hasNoticeWorthyPendingWork = useAppSelector((state) =>
-    Object.entries(state.sync.pathOps).some(
-      ([pathId, op]) =>
-        op.kind !== 'create' &&
-        op.kind !== 'delete' &&
-        !isSilentPathOp(Number(pathId), op.localUpdatedAt)
-    )
-  );
   /** A settings edit with no path work queued alongside it. */
   const settingsOnly = useAppSelector(
     (state) =>
@@ -125,9 +113,9 @@ const SyncStatusNoticeComponent = () => {
   // Show an offline notice once when connectivity drops. It must not become
   // permanent furniture while somebody deliberately reads offline.
   const [offlineDismissed, setOfflineDismissed] = useState(false);
+  // Whether the device was offline, so reconnecting can bring back a sync
+  // failure that going offline hid.
   const wasOffline = useRef(isOffline);
-  /** Timestamp until which “Back online” keeps priority over the sync notice. */
-  const holdOnlineUntil = useRef(0);
   // Keep the last visible phase mounted briefly while its exit animation runs.
   // Without this separate render state, setting `phase` to hidden removes the
   // view immediately and there is nothing left for React Native to fade out.
@@ -203,31 +191,13 @@ const SyncStatusNoticeComponent = () => {
     if (!wasBusy.current) {
       wasBusy.current = true;
       retrying.current = showedError.current;
-      // Rising edge: real work queued, the user explicitly asked, or this is the
-      // once-per-launch catch-up — the one sync the user may actually be waiting
-      // on, since they just opened the app and want to know it is current.
-      // Deliberately NOT "a catch-up is running". The catch-up runs on every
-      // login and every app open, including on a brand-new account with nothing
-      // on the device and nothing in the cloud — announcing that is a sync of
-      // nothing. `syncLifecycle` already decides whether a catch-up is worth
-      // reporting and says so via `confirmNextSync`; trust that instead of
-      // re-deriving it here from the fact that work is merely happening.
-      meaningful.current =
-        !automaticStartupSync &&
-        (hasNoticeWorthyPendingWork || confirmNextSync || showedError.current);
+      // Queued work alone must never announce an automatic sync.
+      meaningful.current = confirmNextSync;
       // Only a settings-ONLY run is described as settings. Anything touching
       // paths is "progress", since that is the bigger of the two.
       kind.current = signingIn ? 'signIn' : settingsOnly ? 'settings' : 'progress';
     }
-    // A confirmation can be requested AFTER this run already started.
-    //
-    // Leaving the reader dispatches it from `onScreenBlur`, but Home's focus
-    // sync (`onForeground`) often reaches `flushNow()` first — React Navigation
-    // does not guarantee blur runs before the next screen's focus. The rising
-    // edge above then latched `meaningful = false` (a promoted scroll op is
-    // deliberately silent) and nothing re-evaluated it, so the upload happened
-    // with no notice at all. Upgrading the run here makes the message
-    // independent of which side of that race wins.
+    // Sync now may be tapped while an automatic drain is already in flight.
     if (confirmNextSync) {
       meaningful.current = true;
     }
@@ -236,13 +206,11 @@ const SyncStatusNoticeComponent = () => {
     }
     unannouncedRun.current = true;
     const heldFor = Date.now() - resolvedAt.current;
-    const onlineHold = Math.max(0, holdOnlineUntil.current - Date.now());
     // Signing in shows instantly: the wait is exactly what the user is confused
     // by, so an anti-flash delay would defeat the point.
     const normalWait = Math.max(
       confirmNextSync ? 0 : SHOW_AFTER_MS,
-      resolvedAt.current ? MIN_VISIBLE_MS - heldFor : 0,
-      onlineHold
+      resolvedAt.current ? MIN_VISIBLE_MS - heldFor : 0
     );
     const wait = signingIn ? 0 : normalWait;
     const timer = setTimeout(() => setPhase('syncing'), wait);
@@ -253,7 +221,6 @@ const SyncStatusNoticeComponent = () => {
     confirmNextSync,
     settingsOnly,
     signingIn,
-    hasNoticeWorthyPendingWork,
     automaticStartupSync,
     pendingCount,
   ]);
@@ -279,9 +246,11 @@ const SyncStatusNoticeComponent = () => {
     // between them. Resolving on the first dip would end the message mid-sync,
     // then start a second one for the download half. Wait out the gap and treat
     // the whole thing as one run.
-    const onlineHold = Math.max(0, holdOnlineUntil.current - Date.now());
     const timer = setTimeout(() => {
       if (status === 'error') {
+        if (!errorIsFinal && !meaningful.current && !confirmNextSync) {
+          return;
+        }
         if (errorNoticeShown.current) {
           return;
         }
@@ -302,11 +271,7 @@ const SyncStatusNoticeComponent = () => {
       // Do not leave the existing banner waiting on that internal marker: an
       // empty queue plus an idle pull means the complete sync really finished.
       if (
-        (phase === 'syncing' ||
-          meaningful.current ||
-          unannouncedRun.current ||
-          confirmNextSync ||
-          showedError.current) &&
+        (phase === 'syncing' || meaningful.current || unannouncedRun.current || confirmNextSync) &&
         pendingCount === 0 &&
         accountMatches
       ) {
@@ -336,9 +301,19 @@ const SyncStatusNoticeComponent = () => {
         meaningful.current = false;
         setPhase('hidden');
       }
-    }, Math.max(SETTLE_MS, onlineHold));
+    }, SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [accountMatches, authStatus, busy, confirmNextSync, dispatch, pendingCount, phase, status]);
+  }, [
+    accountMatches,
+    authStatus,
+    busy,
+    confirmNextSync,
+    dispatch,
+    errorIsFinal,
+    pendingCount,
+    phase,
+    status,
+  ]);
 
   useEffect(() => {
     if (phase === 'syncing') {
@@ -378,9 +353,8 @@ const SyncStatusNoticeComponent = () => {
     return () => clearTimeout(timer);
   }, [isOffline]);
 
-  // NetInfo is the source of truth for reconnecting. A short acknowledgement
-  // makes the transition clear, then a queued reading update can say exactly
-  // what happens next: “Syncing your progress…”.
+  // NetInfo is the source of truth for reconnecting. Coming back is silent;
+  // reconnecting only restores a sync failure that the offline notice hid.
   useEffect(() => {
     if (isOffline) {
       wasOffline.current = true;
@@ -388,28 +362,16 @@ const SyncStatusNoticeComponent = () => {
     }
     if (wasOffline.current) {
       wasOffline.current = false;
-      // Offline is an overlay, not a resolution. A reconnect acknowledgement
-      // must never replace the real sync failure it briefly covered.
-      if (status === 'error' || lastError !== null) {
+      // Offline is an overlay, not a resolution: bring back the real sync
+      // failure it covered.
+      if (errorIsFinal && (status === 'error' || lastError !== null)) {
         setPhase('error');
         setResolvedNonce((nonce) => nonce + 1);
         return;
       }
-      holdOnlineUntil.current = Date.now() + ONLINE_VISIBLE_MS;
-      setPhase('online');
+      setPhase('hidden');
     }
-  }, [isOffline, lastError, status]);
-
-  useEffect(() => {
-    if (phase !== 'online' || busy || confirmNextSync) {
-      return undefined;
-    }
-    const timer = setTimeout(
-      () => setPhase('hidden'),
-      Math.max(0, holdOnlineUntil.current - Date.now())
-    );
-    return () => clearTimeout(timer);
-  }, [busy, confirmNextSync, phase]);
+  }, [errorIsFinal, isOffline, lastError, status]);
 
   useEffect(() => {
     if (recoveryNotice !== 'restored' && recoveryNotice !== 'paused') {
@@ -425,11 +387,6 @@ const SyncStatusNoticeComponent = () => {
   let displayPhase: RenderedPhase = phase;
   if (recoveryNotice !== 'idle') {
     displayPhase = recoveryNotice;
-  } else if (confirmNextSync && phase === 'online') {
-    // A reconnect upload was explicitly requested (including a scroll saved
-    // while offline). Do not let the brief acknowledgement conceal its only
-    // visible progress/result when the request finishes very quickly.
-    displayPhase = 'syncing';
   } else if (isOffline) {
     displayPhase = offlineDismissed ? 'hidden' : 'offline';
   }
@@ -488,12 +445,10 @@ const SyncStatusNoticeComponent = () => {
     restoring: 'Restoring from cloud…',
     restored: 'Restored from cloud',
     paused: 'Sync paused. Your local paths are safe.',
-    online: 'Back online',
     offline: 'No internet connection',
   };
   const message = messages[renderedPhase] ?? errorMessage;
-  const showCheck =
-    renderedPhase === 'done' || renderedPhase === 'online' || renderedPhase === 'restored';
+  const showCheck = renderedPhase === 'done' || renderedPhase === 'restored';
 
   return (
     <Animated.View

@@ -1,5 +1,6 @@
 import {
   availabilityForSelectedTime,
+  earliestBookableStart,
   hasMinimumGapBeforeNextTurn,
   planWindowFor,
   turnAt,
@@ -190,5 +191,31 @@ describe('turn eligibility', () => {
 
     expect(turnAt([slot], at(day, 10, 30))?.id).toBe(slot.id);
     expect(turnAt([slot], at(day, 11, 0))).toBeNull();
+  });
+});
+
+describe('earliestBookableStart', () => {
+  it('starts on a later picked day, and skips a turn already booked there', () => {
+    const day = tomorrow();
+    day.setDate(day.getDate() + 2);
+    const now = new Date();
+    const start = earliestBookableStart({
+      slots: [booked(day, 9, 10)],
+      durationMinutes: 15,
+      now,
+      notBefore: at(day, 9, 30),
+    });
+    expect(start).toEqual(at(day, 10));
+  });
+
+  it('never starts before the booking lead time, whatever is asked', () => {
+    const now = new Date();
+    const start = earliestBookableStart({
+      slots: [],
+      durationMinutes: 15,
+      now,
+      notBefore: new Date(now.getTime() - 60 * 60 * 1000),
+    });
+    expect(start.getTime()).toBeGreaterThanOrEqual(now.getTime() + 14 * 60 * 1000);
   });
 });

@@ -1,4 +1,7 @@
-type PlanRefreshListener = (sehajPathId: string, startsAt?: Date) => void;
+import type { SehajPathSlot } from '../api/generated/types.gen';
+
+type Booking = { slot: SehajPathSlot; recurring: boolean };
+type PlanRefreshListener = (sehajPathId: string, startsAt?: Date, booking?: Booking) => void;
 
 const listeners = new Set<PlanRefreshListener>();
 const latestRefreshes = new Map<string, { startsAt?: Date; emittedAt: number }>();
@@ -27,7 +30,11 @@ export const subscribePlanRefresh = (
   return () => listeners.delete(listener);
 };
 
-export const notifyPlanRefresh = (sehajPathId: string, startsAt?: Date): void => {
+export const notifyPlanRefresh = (
+  sehajPathId: string,
+  startsAt?: Date,
+  booking?: Booking
+): void => {
   latestRefreshes.set(sehajPathId, { startsAt, emittedAt: Date.now() });
-  listeners.forEach((listener) => listener(sehajPathId, startsAt));
+  listeners.forEach((listener) => listener(sehajPathId, startsAt, booking));
 };

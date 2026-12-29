@@ -1,6 +1,5 @@
 export { ContinueScreenStyles } from './ContinueScreenStyles';
 export { CreatePathStyles } from './CreatePathStyles';
-export { AddMembersStyles } from './AddMembersStyles';
 export { HeadlineStyle } from './HeadlineStyles';
 export { HomeScreenStyles } from './HomeScreenStyles';
 export { ImportantTextStyles } from './ImportantTextStyles';

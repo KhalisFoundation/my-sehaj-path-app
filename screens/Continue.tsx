@@ -10,6 +10,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { AppText as Text } from '../components/AppText';
+import { pathPercentage as calculatePathPercentage } from '../utils/pathPercentage';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigationState } from '@react-navigation/native';
@@ -25,7 +26,6 @@ import {
   Calender,
   MembersRow,
   InviteSheet,
-  SuggestedMembersSheet,
   TurnsTab,
   LoginRequiredDialog,
 } from '@components';
@@ -91,10 +91,12 @@ import {
   addLocalDays,
   asLocalDateTime as dayjs,
   differenceInMinutes,
+  formatUpcomingTurnDay,
+  formatTurnTimeRange,
   isAfter,
   parseLegacyPathDate,
 } from '../utils/dateTime';
-import { continueBackTarget } from '../utils/continueBack';
+import { continueBackTarget, isOwnLiveReader } from '../utils/continueBack';
 
 type ContinueProps = NativeStackScreenProps<RootStackParamList, 'Continue'>;
 
@@ -112,6 +114,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     pathId,
     initialTab,
     notificationTapAt,
+    turnStartsAt,
     sehajPathId: routeSehajPathId,
     knownOtherMember = false,
     returnToReader,
@@ -175,7 +178,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   const [membersError, setMembersError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteAutoCreate, setInviteAutoCreate] = useState(false);
-  const [suggestedMembersOpen, setSuggestedMembersOpen] = useState(false);
   const [inviteStatus, setInviteStatus] = useState<'unknown' | 'none' | 'active' | 'expired'>(
     'unknown'
   );
@@ -193,6 +195,14 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   const inviteStatusLoadVersionRef = useRef(0);
   const loginPromptTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unavailablePathHandledRef = useRef(false);
+  // The path these focus effects last loaded. Coming back from reading (or any
+  // other screen) refocuses Continue; asking /members again then only repeated
+  // what the first open already fetched.
+  const membersFocusLoadedForRef = useRef<string | null>(null);
+  // The path whose first focus has passed. Later focuses (coming back from the
+  // reader) refresh the path, so another member's change shows.
+  const pathFocusSeenForRef = useRef<string | null>(null);
+  const currentTabRef = useRef<string>('progress');
 
   const activeMembers = useMemo(
     () => members.filter((member) => member.status === 'ACTIVE'),
@@ -224,7 +234,10 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   // Membership is refreshed in the background, so waiting for that request
   // made Continue briefly look like a personal path on every launch.
   // Home's hint counts only until this screen's own members load answers.
-  const otherMemberHint = knownOtherMember && !membersLoaded;
+  const cachedMemberCount = useAppSelector(
+    (state) => state.memberMetadata.byPathId[pathId]?.memberCount
+  );
+  const otherMemberHint = !membersLoaded && (knownOtherMember || (cachedMemberCount ?? 0) > 1);
   const isSharedPath =
     hasOtherMember || groupMetaShared === true || hasExplicitGroupRoute || otherMemberHint;
   // Turns is a group-only feature. Cached metadata can briefly say `shared`
@@ -381,28 +394,21 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
       setInviteStatus('none');
       return;
     }
-    setInviteStatus((current) => (current === 'active' ? current : 'unknown'));
-    const [active, storedState] = await Promise.all([
-      listActiveInvites(invitableId),
-      getStoredInviteState(invitableId),
-    ]);
+    // Keep whatever is showing while this re-checks. Opening the Members tab
+    // runs it again, and swapping Create link for a spinner on every tap
+    // flickered. The first load is already 'unknown', so it still spins.
+    const active = await listActiveInvites(invitableId);
     // A link can be created while an older status request is still in flight.
     // Never let that stale response hide the newly-created active link.
     if (requestVersion !== inviteStatusLoadVersionRef.current) {
       return;
     }
     if (active.ok) {
-      // A link saved by this admin is still a known active link even when the
-      // server has not returned a recoverable token. Previously this branch
-      // ignored `storedState === 'active'`, so reopening any path could offer
-      // "Create link" despite the link the admin had just copied.
-      let nextInviteStatus: 'active' | 'expired' | 'none' = 'none';
-      if (active.data.length > 0 || storedState === 'active') {
-        nextInviteStatus = 'active';
-      } else if (storedState === 'expired') {
-        nextInviteStatus = 'expired';
-      }
-      setInviteStatus(nextInviteStatus);
+      const now = new Date();
+      const hasActiveInvite = active.data.some(
+        (invite) => invite.expiresAt === null || isAfter(invite.expiresAt, now)
+      );
+      setInviteStatus(hasActiveInvite ? 'active' : 'none');
       return;
     }
 
@@ -411,9 +417,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     // normal "no link exists" state, not a loading/error state; leave the
     // Members tab showing the Create invite link controls.
     if (active.kind === 'refused' && active.status === 404) {
-      setInviteStatus(
-        storedState === 'active' ? 'active' : storedState === 'expired' ? 'expired' : 'none'
-      );
+      setInviteStatus('none');
       return;
     }
 
@@ -423,9 +427,10 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     // not replace an already-visible Create/Share action with a spinner the
     // user did not ask for. Opening that action still performs the
     // authoritative server check in InviteSheet.
-    setInviteStatus((current) =>
-      storedState === 'active' ? 'active' : current === 'unknown' ? 'unknown' : current
-    );
+    const storedState = await getStoredInviteState(invitableId);
+    if (requestVersion === inviteStatusLoadVersionRef.current) {
+      setInviteStatus((current) => (storedState === 'none' ? current : storedState));
+    }
   }, [canManageInvites, invitableId, membersError, membersLoaded]);
 
   // The latest invite check, for the focus effect below. Depending on it
@@ -451,14 +456,23 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
    *
    * This also runs on mount, so it is the only place /members is loaded on
    * open; a separate mount effect asked for it a second time.
+   *
+   * On a later focus it only re-reads while the Members tab is showing (the
+   * approval case above). Every tab switch already re-reads /members, so
+   * coming back from reading on another tab does not need to.
    */
   useFocusEffect(
     useCallback(() => {
+      const key = invitableId ?? '';
+      if (membersFocusLoadedForRef.current === key && currentTabRef.current !== 'members') {
+        return;
+      }
+      membersFocusLoadedForRef.current = key;
       loadMembers().catch(() => undefined);
       loadInviteStatusRef.current().catch(() => {
         // Keep a concrete state visible when a background refresh fails.
       });
-    }, [loadMembers])
+    }, [invitableId, loadMembers])
   );
 
   useScreenAnalytics('Continue', 'Continue');
@@ -485,6 +499,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     tabs: initialTab || 'progress',
     streakValue: null as number | null,
   });
+  currentTabRef.current = uiState.tabs;
   // A notification can navigate to an already-mounted Continue route with a
   // new `initialTab`. Apply that request once per changed route param; using a
   // plain effect on `uiState.tabs` would otherwise force users back to the
@@ -599,6 +614,10 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   const matchedPath = useAppSelector((state) =>
     selectVisiblePaths(state).find((path: PathData) => path.pathId === pathId)
   );
+  const hasLocalPath = matchedPath !== undefined;
+  // Read by the focus refresh without re-running it when the fetched path lands.
+  const hasLocalPathRef = useRef(hasLocalPath);
+  hasLocalPathRef.current = hasLocalPath;
   // The name is already present in the Redux path record. Reading it directly
   // avoids briefly rendering the previous value while the derived pathState
   // catches up after a refresh from another device.
@@ -606,6 +625,11 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     matchedPath?.pathName || pathState.pathName || pathState.pathData?.pathName || '';
   const previousRoute = useNavigationState((state) => state.routes[state.index - 1]?.name);
   const isFromPath = previousRoute === Routes.Path;
+  // This device's own live reading of this path, still open under Continue
+  // (the reader opened Progress/Streaks from its menu).
+  const drivingReaderUnderneath = useNavigationState((state) =>
+    isOwnLiveReader(state.routes[state.index - 1], pathId)
+  );
 
   const handleStreakUpdate = useCallback((newStreakValue: number | null) => {
     setUiState((prev) => ({ ...prev, streakValue: newStreakValue }));
@@ -663,9 +687,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     }
     const storedPathAng = matchedPath.saveData.angNumber || 0;
     const pathAng = displayReadingAng(storedPathAng);
-    const pathPercentage = parseFloat(
-      ((storedPathAng / PATH_DATA.LAST_ANG_NUMBER) * 100).toFixed(2)
-    );
+    const pathPercentage = calculatePathPercentage(storedPathAng);
     const { finishDate, daysAgo, averageAngs } = calculatePathCompletion(
       matchedPath,
       sharedStartDate
@@ -703,21 +725,28 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
   useFocusEffect(updateTheData);
 
   /**
-   * The cached path card makes Continue open immediately, but a shared path's
-   * position, name and member count belong to the server. Refresh this one
-   * group record whenever Continue gains focus so a change made by another
-   * member is visible without requiring pull-to-refresh. This deliberately
-   * avoids `onForeground`: it is not an account-wide sync and must not show
-   * the global “Loading your progress” notice.
+   * Fetch this path's group record on focus. The first open skips it when the
+   * path is already in the store, because Home's focus pull or the app's
+   * foreground sync has just fetched the same list. A path not on the device
+   * yet (a notification or link) is fetched straight away, and every later
+   * focus (coming back from the reader) fetches it again so a change another
+   * member made meanwhile shows without pull-to-refresh. This deliberately avoids
+   * `onForeground`: it is not an account-wide sync and must not show the
+   * global “Loading your progress” notice.
    *
-   * `loadMembers` below remains responsible for translating deletion/removal
-   * error codes into the correct user message. An inaccessible row simply
-   * returns null here, leaving that exact-code check intact.
+   * `loadMembers` remains responsible for translating deletion/removal error
+   * codes into the correct user message. An inaccessible row simply returns
+   * null here, leaving that exact-code check intact.
    */
   useFocusEffect(
     useCallback(() => {
       const groupId = invitableId ?? routeSehajPathId;
       if (!groupId) {
+        return undefined;
+      }
+      const firstFocus = pathFocusSeenForRef.current !== groupId;
+      pathFocusSeenForRef.current = groupId;
+      if (firstFocus && hasLocalPathRef.current) {
         return undefined;
       }
       let cancelled = false;
@@ -1199,6 +1228,15 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
    * group.
    */
   const handleContinue = useCallback(async () => {
+    // Go back to the reading that is already open underneath. Pushing a second
+    // reader opened a second live connection while the first one still said
+    // the reader was away, so followers kept "Reader has left" for good.
+    // Going back refocuses it, which tells them the reader is back.
+    if (drivingReaderUnderneath) {
+      trackEvent('Reading', 'click', 'back to own live reading');
+      navigation.goBack();
+      return;
+    }
     if (!sehajPathId) {
       trackEvent('Reading', 'click', 'start personal reading');
       navigation.push('Path', { pathId });
@@ -1405,7 +1443,16 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
     }
 
     Alert.alert(Constants.READER_START_ERROR_TITLE, started.message);
-  }, [navigation, pathId, sehajPathId, joining, members, readAlongAvailable, ownLiveSession]);
+  }, [
+    drivingReaderUnderneath,
+    navigation,
+    pathId,
+    sehajPathId,
+    joining,
+    members,
+    readAlongAvailable,
+    ownLiveSession,
+  ]);
 
   const handleLoginRequired = useCallback(() => {
     setSignInPrompt({
@@ -1468,19 +1515,25 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
       }
       trackEvent('TabSwitch', 'click', `switch to ${tab} tab`);
       setUiState((prev) => ({ ...prev, tabs: tab }));
+      if (tab === 'members') {
+        loadInviteStatus().catch(() => undefined);
+      }
 
       // Continue stays mounted while its inner tabs change. Re-check the
       // membership endpoint here because it carries the precise reason when
       // a path was deleted or this member was removed elsewhere. `loadMembers`
       // routes those exact responses back to Home; without this call they
       // would only be noticed on a screen focus or a manual pull-to-refresh.
-      if (sehajPathId !== null) {
+      // Members also asks for a path that has a link but nobody else yet:
+      // someone may have just joined, and the tab is where that shows. Focus
+      // no longer re-reads /members, so this tap was the only way to see it.
+      if (tab === 'members' ? invitableId !== null : sehajPathId !== null) {
         loadMembers().catch((error: unknown) => {
           recordError(error, 'Continue: membership refresh after tab switch failed');
         });
       }
     },
-    [handleLoginRequired, isSignedIn, loadMembers, sehajPathId]
+    [handleLoginRequired, invitableId, isSignedIn, loadInviteStatus, loadMembers, sehajPathId]
   );
 
   const handlePathRenamePress = useCallback(() => {
@@ -1758,8 +1811,11 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
         style={ContinueScreenStyles.backgroundImage}
       >
         <ScrollView
+          style={ContinueScreenStyles.scrollView}
           contentContainerStyle={ContinueScreenStyles.scrollContainer}
           showsVerticalScrollIndicator={false}
+          alwaysBounceVertical={true}
+          overScrollMode="auto"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1798,7 +1854,12 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                 />
               ) : null}
             </View>
-            <View style={ContinueScreenStyles.tabsContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={ContinueScreenStyles.tabsScroll}
+              contentContainerStyle={ContinueScreenStyles.tabsContainer}
+            >
               <Pressable
                 style={uiState.tabs === 'progress' ? ContinueScreenStyles.tabActive : null}
                 onPress={() => handleTabPress('progress')}
@@ -1881,7 +1942,7 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                   {Constants.MEMBERS_TAB}
                 </Text>
               </Pressable>
-            </View>
+            </ScrollView>
             {uiState.tabs === 'progress' && (
               <>
                 <Pressable
@@ -2052,14 +2113,17 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
 
             {showTurnsContent && (
               <TurnsTab
+                initialStartsAt={turnStartsAt}
+                notificationTapAt={notificationTapAt}
                 sehajPathId={sehajPathId}
                 members={membersForDisplay}
                 avatarUriFor={(member) => avatarUrlFor(sehajPathId, member)}
-                onBookSlot={(startsAt) =>
+                onBookSlot={(startsAt, day) =>
                   navigation.navigate(Routes.ChooseSlot, {
                     sehajPathId,
                     pathId,
                     ...(startsAt ? { initialStartsAt: startsAt.toISOString() } : {}),
+                    ...(!startsAt && day ? { initialDay: day.toISOString() } : {}),
                   })
                 }
                 onFollow={() => {
@@ -2129,11 +2193,14 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                   </View>
                 ) : upcomingTurn ? (
                   <View style={ContinueScreenStyles.upcomingTurnCard}>
-                    <Text style={ContinueScreenStyles.upcomingTurnDay}>Upcoming</Text>
-                    <Text style={ContinueScreenStyles.upcomingTurnTime}>
-                      {dayjs(upcomingTurn.startsAt).format('h:mm A')} -{' '}
-                      {dayjs(upcomingTurn.endsAt).format('h:mm A')}
-                    </Text>
+                    <View style={ContinueScreenStyles.upcomingTurnHeader}>
+                      <Text style={ContinueScreenStyles.upcomingTurnLabel}>
+                        {formatUpcomingTurnDay(upcomingTurn.startsAt)}
+                      </Text>
+                      <Text style={ContinueScreenStyles.upcomingTurnLabel}>
+                        {formatTurnTimeRange(upcomingTurn.startsAt, upcomingTurn.endsAt)}
+                      </Text>
+                    </View>
                     <Text style={ContinueScreenStyles.upcomingTurnReader}>
                       {upcomingTurnMember?.displayLabel ?? upcomingTurn.readerLabel}
                     </Text>
@@ -2167,11 +2234,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
                 avatarUriFor={
                   invitableId ? (member) => avatarUrlFor(invitableId, member) : undefined
                 }
-                onAdd={() => {
-                  if (invitableId !== null) {
-                    setSuggestedMembersOpen(true);
-                  }
-                }}
                 onShare={handleSharePath}
                 inviteStatus={inviteStatus}
                 inviteExpiryHours={inviteExpiryHours}
@@ -2228,15 +2290,6 @@ export const Continue = ({ route, navigation }: ContinueProps) => {
           onSignIn={handleSignIn}
           autoCreate={inviteAutoCreate}
           initialExpiryHours={inviteExpiryHours}
-        />
-      )}
-      {isSignedIn && invitableId !== null && (
-        <SuggestedMembersSheet
-          visible={suggestedMembersOpen}
-          sehajPathId={invitableId}
-          existingMembers={activeMembers}
-          onClose={() => setSuggestedMembersOpen(false)}
-          onAdded={loadMembers}
         />
       )}
       <LoginRequiredDialog

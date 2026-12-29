@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   Modal,
   PanResponder,
   Platform,
@@ -17,7 +18,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText as Text } from '../components/AppText';
 import { ChooseSlotStyles as styles } from '@styles';
 import { Constants, ErrorConstants, UIConstants } from '@constants';
-import { CalendarIcon, RepeatIcon, RightChevronIcon } from '@icons';
+import { CalendarIcon, RepeatIcon, RepeatOffIcon, RightChevronIcon } from '@icons';
 import { bookSlot, loadPlan, reportUnexpectedGroupRefusal, updateSlot } from '../store/groupApi';
 import {
   availabilityForSelectedTime,
@@ -41,6 +42,7 @@ import {
   combineLocalDayAndTime,
   formatCalendarDate,
   formatTime,
+  isAfter,
   isSameLocalDay,
   isValidDateTime,
   startOfLocalDay,
@@ -182,9 +184,25 @@ const nextSelectableMinute = (now = new Date()): Date => {
   return ceilToLocalMinute(earliest);
 };
 
-const initialSelection = (value?: string): { day: Date; time: Date } => {
+/**
+ * The default start when the calendar had a later day picked: the same clock
+ * time as the usual "now + lead time" default, on that day. Undefined when no
+ * day was picked or it is not after the default's own day.
+ */
+const startOnPickedDay = (initialDay: string | undefined, now = new Date()): Date | undefined => {
+  if (!initialDay || !isValidDateTime(initialDay)) {
+    return undefined;
+  }
+  const earliest = nextSelectableMinute(now);
+  const day = startOfLocalDay(asLocalDateTime(initialDay).toDate());
+  return isAfter(day, startOfLocalDay(earliest))
+    ? combineLocalDayAndTime(day, earliest)
+    : undefined;
+};
+
+const initialSelection = (value?: string, initialDay?: string): { day: Date; time: Date } => {
   if (!value) {
-    const time = nextSelectableMinute();
+    const time = startOnPickedDay(initialDay) ?? nextSelectableMinute();
     return {
       day: startOfLocalDay(time),
       time,
@@ -251,7 +269,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   );
   const originalDurationMinutes = route.params.initialDurationMinutes ?? 15;
   const routeSelectionKey = `${editingSlotId ?? 'new'}:${
-    route.params.initialStartsAt ?? 'default'
+    route.params.initialStartsAt ?? route.params.initialDay ?? 'default'
   }:${route.params.initialDurationMinutes ?? 15}:${route.params.initialRecurrenceRule ?? 'none'}:${
     route.params.isRecurring === true
   }`;
@@ -294,6 +312,13 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const loadSequenceRef = useRef(0);
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // The Repeat and "Update recurring turn" sheets sit at the very bottom of a
+  // Modal, which Android draws under the system navigation bar. Without the
+  // inset their last option and button were covered by it.
+  const sheetBottomPadding = useMemo(
+    () => ({ paddingBottom: UIConstants.PADDING * 2 + insets.bottom }),
+    [insets.bottom]
+  );
   const sheetTranslateY = useRef(new Animated.Value(windowHeight)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const sheetAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -350,6 +375,19 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     [backdropOpacity, navigation, sheetTranslateY, windowHeight]
   );
 
+  // Android back slides the sheet down like a tap outside, instead of the
+  // screen vanishing at once (it has no native transition). The picker and
+  // scope sheets are Modals, so their own back handling runs first.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!bookingRef.current) {
+        dismissSheet();
+      }
+      return true;
+    });
+    return () => subscription.remove();
+  }, [dismissSheet]);
+
   useEffect(() => {
     animateSheetToRest();
     return () => sheetAnimationRef.current?.stop();
@@ -364,7 +402,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       return;
     }
     lastRouteSelectionKeyRef.current = routeSelectionKey;
-    const selection = initialSelection(route.params.initialStartsAt);
+    const selection = initialSelection(route.params.initialStartsAt, route.params.initialDay);
     setDay(selection.day);
     setTime(selection.time);
     draftDayRef.current = selection.day;
@@ -378,6 +416,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     );
   }, [
     editingSlotId,
+    route.params.initialDay,
     route.params.initialDurationMinutes,
     route.params.initialRecurrenceRule,
     route.params.initialStartsAt,
@@ -386,7 +425,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   ]);
 
   const automaticSelectionKey = `${editingSlotId ?? 'new'}:${
-    route.params.initialStartsAt ?? 'default'
+    route.params.initialStartsAt ?? route.params.initialDay ?? 'default'
   }`;
 
   useEffect(() => {
@@ -447,6 +486,8 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       slots,
       durationMinutes: minutes,
       now,
+      // A day picked in the Turns calendar: look for the earliest gap on it.
+      notBefore: startOnPickedDay(route.params.initialDay, now),
     });
     const nextDay = startOfLocalDay(nextStart);
     // Keep the existing Date reference when the automatic suggestion remains
@@ -457,7 +498,15 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     setTime(nextStart);
     setDraftDay(nextDay);
     setDraftTime(nextStart);
-  }, [automaticSelectionKey, isEditing, minutes, now, route.params.initialStartsAt, slots]);
+  }, [
+    automaticSelectionKey,
+    isEditing,
+    minutes,
+    now,
+    route.params.initialDay,
+    route.params.initialStartsAt,
+    slots,
+  ]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30 * 1000);
@@ -467,6 +516,13 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const startsAt = useMemo(() => timeOnDay(day, time), [day, time]);
   const recurrenceRule = useMemo(() => repeatRuleFor(repeat, startsAt), [repeat, startsAt]);
   const recurrenceChanged = isRecurringEdit && repeat !== initialRepeat;
+  // The 15-minute booking lead is for choosing a start time. An edit that keeps
+  // the turn's own start is not choosing one: that time is already booked, so a
+  // turn starting in 10 minutes can still change its length or repeat. Moving
+  // the start (earlier or later) is a new choice and must respect the lead.
+  const enforceLeadTime =
+    !isEditing ||
+    (ENFORCE_EDIT_BOOKING_LEAD_TIME && startsAt.getTime() !== originalStartsAt.getTime());
   // Editing a series turn that stays on its day keeps the series' rule, so the
   // repeat reads from that rule: "Every month on the 31st" on the 30 April
   // turn, not "the 30th". Only for the series' own repeat option; any other
@@ -490,9 +546,9 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       slots,
       excludeSlotId: editingSlotId,
       now,
-      enforceLeadTime: !isEditing || ENFORCE_EDIT_BOOKING_LEAD_TIME,
+      enforceLeadTime,
     });
-  }, [editingSlotId, isEditing, minutes, now, slots, startsAt]);
+  }, [editingSlotId, enforceLeadTime, minutes, now, slots, startsAt]);
   const durationAvailability = useMemo(
     () =>
       DURATIONS.map((option) => ({
@@ -505,10 +561,10 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
             slots,
             excludeSlotId: editingSlotId,
             now,
-            enforceLeadTime: !isEditing || ENFORCE_EDIT_BOOKING_LEAD_TIME,
+            enforceLeadTime,
           }).available,
       })),
-    [editingSlotId, isEditing, now, slots, startsAt]
+    [editingSlotId, enforceLeadTime, now, slots, startsAt]
   );
 
   const chooseTime = useCallback(
@@ -561,27 +617,37 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
     setRepeatPickerOpen(false);
   }, []);
 
-  const hasChanges = useMemo(
-    () =>
-      !isEditing ||
-      startsAt.getTime() !== originalStartsAt.getTime() ||
-      minutes !== originalDurationMinutes ||
-      recurrenceChanged,
-    [isEditing, minutes, originalDurationMinutes, originalStartsAt, recurrenceChanged, startsAt]
-  );
+  // The date, time or length moved (as opposed to only the repeat option).
+  const timingChanged =
+    isEditing &&
+    (startsAt.getTime() !== originalStartsAt.getTime() || minutes !== originalDurationMinutes);
+  const hasChanges = !isEditing || timingChanged || recurrenceChanged;
+  // A new repeat option can only apply from this turn onward. On its own it
+  // saves straight away; with a date, time or length move as well, the sheet
+  // still opens so the user sees that the move applies to the following turns.
+  const needsScopeSheet = isRecurringEdit && (!recurrenceChanged || timingChanged);
 
   const book = useCallback(
-    async (editScope?: RecurringEditScope) => {
+    async (chosenScope?: RecurringEditScope) => {
       if (!availability?.available || booking || (isEditing && !hasChanges)) {
         return;
       }
+      let editScope = chosenScope;
       if (isRecurringEdit && editScope === undefined) {
-        // Which turns change is the user's call, so ask every time. A changed
-        // repeat rule can only apply from this turn onward, so that single
-        // option comes pre-selected; otherwise start on the narrower choice.
-        setEditScopeChoice(recurrenceChanged ? 'THIS_AND_FUTURE' : 'OCCURRENCE');
-        setRecurringEditScopeOpen(true);
-        return;
+        if (!needsScopeSheet) {
+          // Only the repeat option changed ("Every day", "Every week on …",
+          // "Does not repeat"). It can only apply from this turn onward, and
+          // the option itself already says what happens, so save straight away.
+          editScope = 'THIS_AND_FUTURE';
+        } else {
+          // A date, time or length change could mean this turn or the whole
+          // series, so that is the user's call. Start on the narrower choice,
+          // unless the repeat also changed: then "this and following" is the
+          // only choice, and the sheet confirms the move applies to them too.
+          setEditScopeChoice(recurrenceChanged ? 'THIS_AND_FUTURE' : 'OCCURRENCE');
+          setRecurringEditScopeOpen(true);
+          return;
+        }
       }
       setBooking(true);
       bookingRef.current = true;
@@ -614,13 +680,17 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
               recurrenceTimezone: deviceTimeZone(),
             };
           }
+          // "Does not repeat" on a repeating turn: from this turn on it is a
+          // one-time turn. Only meaningful for "this and following".
+          const stopRepeating = editScope === 'THIS_AND_FUTURE' && repeat === 'none';
           result = await updateSlot(
             sehajPathId,
             editingSlotId,
             availability.slot.startsAt,
             availability.slot.endsAt,
             editScope,
-            updatedRecurrence
+            updatedRecurrence,
+            stopRepeating
           );
         } else {
           let recurrence;
@@ -643,7 +713,11 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           // The turn exists whether or not the sheet is still here, so the plan
           // is always refreshed. Only leaving is conditional: a late
           // `goBack()` would pop whatever is on top by then.
-          notifyPlanRefresh(sehajPathId, availability.slot.startsAt);
+          notifyPlanRefresh(
+            sehajPathId,
+            availability.slot.startsAt,
+            isEditing ? undefined : { slot: result.data, recurring: Boolean(recurrenceRule) }
+          );
           saved = true;
           if (mountedRef.current) {
             dismissSheet(true);
@@ -683,26 +757,31 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       isRecurringEdit,
       load,
       dismissSheet,
+      needsScopeSheet,
       originalStartsAt,
       recurrenceChanged,
       recurrenceRule,
+      repeat,
       sehajPathId,
     ]
   );
 
   const addDisabled = availability?.available !== true || booking || (isEditing && !hasChanges);
-  // A recurring edit always opens the scope sheet before anything is saved.
-  // "Continue" accurately describes this intermediate action; the sheet's
-  // final button remains the explicit update confirmation.
+  // A recurring date, time or length edit opens the scope sheet before anything
+  // is saved, so "Continue" describes that step; the sheet's own button is the
+  // update confirmation.
   let actionLabel = isEditing ? Constants.UPDATE_TURN : Constants.ADD_TURN;
-  if (isRecurringEdit) {
+  // Only a recurring edit that still opens the scope sheet continues to it; a
+  // repeat-option change on its own saves straight away.
+  if (needsScopeSheet) {
     actionLabel = Constants.CONTINUE;
   }
   if (booking) {
     actionLabel = isEditing ? Constants.EDITING : Constants.BOOKING;
   }
-  // What the edit sheet offers. Changing the repeat rule has only one valid
-  // meaning (from this turn onward); anything else lets the user pick.
+  // What the edit sheet offers. It opens only for a date, time or length
+  // change on a repeating turn. With a new repeat option as well, only "this
+  // and following" applies, so it is the one option shown.
   const thisTurnOnly: ScopeOption = {
     scope: 'OCCURRENCE',
     title: Constants.UPDATE_THIS_TURN,
@@ -711,9 +790,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
   const thisAndFollowing: ScopeOption = {
     scope: 'THIS_AND_FUTURE',
     title: Constants.UPDATE_THIS_AND_FOLLOWING_TURNS,
-    description: recurrenceChanged
-      ? Constants.UPDATE_FOLLOWING_NEW_REPEAT_DESCRIPTION
-      : Constants.UPDATE_FOLLOWING_DESCRIPTION,
+    description: Constants.UPDATE_FOLLOWING_DESCRIPTION,
   };
   const scopeOptions = recurrenceChanged ? [thisAndFollowing] : [thisTurnOnly, thisAndFollowing];
   const panResponder = useMemo(
@@ -766,8 +843,6 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
       <Pressable
         style={styles.backdrop}
         onPress={() => {
-          // Leaving mid-booking would abandon a request whose result the
-          // person has not seen yet.
           if (!booking) {
             dismissSheet();
           }
@@ -798,7 +873,6 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
           <Text style={styles.title}>
             {isEditing ? Constants.EDIT_TURN_TITLE : Constants.ADD_TURN_TITLE}
           </Text>
-
           <Text style={styles.sectionLabel}>{Constants.DATE}</Text>
           <TouchableOpacity
             style={styles.field}
@@ -968,7 +1042,9 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
                 accessibilityRole="button"
                 accessibilityLabel={Constants.REPEAT_OPTIONS}
               >
-                <RepeatIcon />
+                <View style={styles.repeatFieldIcon}>
+                  {repeat === 'none' ? <RepeatOffIcon /> : <RepeatIcon />}
+                </View>
                 <Text style={[styles.fieldText, styles.repeatFieldText]}>
                   {repeatLabelFor(repeat, startsAt, anchorForOption(repeat))}
                 </Text>
@@ -988,39 +1064,41 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
         >
           <Pressable style={styles.repeatOverlay} onPress={() => setRepeatPickerOpen(false)}>
             <ModalBackdrop />
-            <Pressable style={styles.repeatSheet} onPress={() => {}}>
+            <Pressable style={[styles.repeatSheet, sheetBottomPadding]} onPress={() => {}}>
               <View style={styles.repeatGrabber} />
               <Text style={styles.repeatTitle}>{Constants.REPEAT}</Text>
-              {(
-                (isRecurringEdit
-                  ? ['daily', 'weekly', 'monthly', 'yearly']
-                  : ['none', 'daily', 'weekly', 'monthly', 'yearly']) as RepeatOption[]
-              ).map((option) => {
-                const description = repeatDescriptionFor(option, startsAt, anchorForOption(option));
-                const selected = repeat === option;
-                return (
-                  <TouchableOpacity
-                    key={option}
-                    style={styles.repeatOption}
-                    onPress={() => selectRepeat(option)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                  >
-                    {option === 'none' ? <RepeatIcon /> : <CalendarIcon />}
-                    <View style={styles.repeatOptionCopy}>
-                      <Text style={styles.repeatOptionText}>
-                        {repeatLabelFor(option, startsAt, anchorForOption(option))}
-                      </Text>
-                      {description ? (
-                        <Text style={styles.repeatOptionDescription}>{description}</Text>
-                      ) : null}
-                    </View>
-                    <View style={[styles.repeatRadio, selected && styles.repeatRadioSelected]}>
-                      {selected ? <View style={styles.repeatRadioDot} /> : null}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+              {(['none', 'daily', 'weekly', 'monthly', 'yearly'] as RepeatOption[]).map(
+                (option) => {
+                  const description = repeatDescriptionFor(
+                    option,
+                    startsAt,
+                    anchorForOption(option)
+                  );
+                  const selected = repeat === option;
+                  return (
+                    <TouchableOpacity
+                      key={option}
+                      style={styles.repeatOption}
+                      onPress={() => selectRepeat(option)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                    >
+                      {option === 'none' ? <RepeatOffIcon /> : <RepeatIcon />}
+                      <View style={styles.repeatOptionCopy}>
+                        <Text style={styles.repeatOptionText}>
+                          {repeatLabelFor(option, startsAt, anchorForOption(option))}
+                        </Text>
+                        {description ? (
+                          <Text style={styles.repeatOptionDescription}>{description}</Text>
+                        ) : null}
+                      </View>
+                      <View style={[styles.repeatRadio, selected && styles.repeatRadioSelected]}>
+                        {selected ? <View style={styles.repeatRadioDot} /> : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }
+              )}
             </Pressable>
           </Pressable>
         </Modal>
@@ -1033,7 +1111,7 @@ export const ChooseSlot = ({ route, navigation }: Props) => {
         >
           <Pressable style={styles.repeatOverlay} onPress={() => setRecurringEditScopeOpen(false)}>
             <ModalBackdrop />
-            <Pressable style={styles.repeatSheet} onPress={() => {}}>
+            <Pressable style={[styles.repeatSheet, sheetBottomPadding]} onPress={() => {}}>
               <View style={styles.repeatGrabber} />
               <Text style={styles.repeatTitle}>{Constants.UPDATE_RECURRING_TURN}</Text>
               {scopeOptions.map((option) => {
