@@ -6,13 +6,22 @@ import {
   endOfLocalDayExclusive,
   formatCalendarDate,
   formatDateTime,
+  formatPathCompletionDate,
   formatTime,
+  formatUpcomingTurnDay,
   isSameLocalDay,
   parseLegacyPathDate,
   startOfLocalWeek,
 } from '../../utils/dateTime';
 
 describe('shared Day.js date utilities', () => {
+  it('labels upcoming turns by local calendar day, including year boundaries', () => {
+    const now = new Date(2026, 11, 31, 23, 50);
+    expect(formatUpcomingTurnDay(new Date(2026, 11, 31, 23, 55), now)).toBe('Today');
+    expect(formatUpcomingTurnDay(new Date(2027, 0, 1, 0, 5), now)).toBe('Tomorrow');
+    expect(formatUpcomingTurnDay(new Date(2027, 0, 2, 9), now)).toBe('2 Jan 2027');
+  });
+
   it('keeps the existing calendar label format', () => {
     expect(formatCalendarDate(new Date(2026, 8, 23, 12), 'en-US')).toBe('Wed, Sep 23, 2026');
   });
@@ -88,5 +97,11 @@ describe('shared Day.js date utilities', () => {
   it('strictly parses legacy path dates', () => {
     expect(parseLegacyPathDate('2-July-2026').format('YYYY-MM-DD')).toBe('2026-07-02');
     expect(parseLegacyPathDate('31-February-2026').isValid()).toBe(false);
+  });
+
+  it('formats legacy, ISO, and epoch completion dates for completed cards', () => {
+    expect(formatPathCompletionDate('2-July-2026')).toBe('2 Jul 2026');
+    expect(formatPathCompletionDate('2026-07-02T12:00:00.000Z')).toBe('2 Jul 2026');
+    expect(formatPathCompletionDate(String(Date.UTC(2026, 6, 2, 12)))).toBe('2 Jul 2026');
   });
 });

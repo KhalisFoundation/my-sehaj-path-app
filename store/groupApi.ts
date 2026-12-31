@@ -4,13 +4,11 @@ import {
   sehajPathInvitesControllerResolve,
   sehajPathMembersControllerEnableSharing,
   sehajPathInvitesControllerJoin,
-  sehajPathMembersControllerAddMember,
   sehajPathMembersControllerListMembers,
   sehajPathMembersControllerRename,
   sehajPathMembersControllerRemove,
   sehajPathMembersControllerSetRole,
   sehajPathMembersControllerSharedReadingDays,
-  sehajPathMembersControllerSuggestedMembers,
   sehajPathSessionsControllerCurrent,
   sehajPathSessionsControllerCheckpoint,
   sehajPathSessionsControllerFinish,
@@ -28,6 +26,8 @@ import type {
   SehajPathSession,
   SehajPathSlot,
   SehajPathInviteSummary,
+  CreateSlotDto,
+  UpdateSlotDto,
 } from '@api/generated/types.gen';
 import { SEHAJ_API_BASE_URL } from '../api/config';
 import { store } from './index';
@@ -118,29 +118,25 @@ export const reportUnexpectedGroupRefusal = <T>(
   });
 };
 
-/** A person the current admin has already shared another path with. */
-export interface SuggestedMember {
-  userId: string;
-  displayLabel: string;
-  hasAvatar: boolean;
-  avatarUpdatedAt?: string | null;
-}
-
 /**
  * Pull the server's own message out of an error body.
  *
- * The API writes these for the person reading the screen, so showing it beats
- * anything generic this layer could invent. Falls back only when the body is
- * not the shape we expect — an HTML error page from a proxy, say.
+ * The API writes its own refusals for the person reading the screen ("That
+ * time overlaps a slot already booked"), so showing those beats anything
+ * generic this layer could invent. Falls back when the body is not that shape —
+ * an HTML error page from a proxy, say.
+ *
+ * It also falls back for request validation. Those come back as an ARRAY of
+ * class-validator messages ("property stopRepeating should not exist",
+ * "startsAt must be a Date"): written for developers, and only possible when
+ * the app and the API disagree about a request, e.g. an app ahead of the
+ * deployed API. The person should see "could not update that turn", not a
+ * field name.
  */
 const messageFrom = (error: unknown, fallback: string): string => {
   const body = error as { message?: unknown } | null;
   if (typeof body?.message === 'string' && body.message.length > 0) {
     return body.message;
-  }
-  if (Array.isArray(body?.message) && typeof body.message[0] === 'string') {
-    // class-validator returns an array of messages; the first is the specific one.
-    return body.message[0];
   }
   return fallback;
 };
@@ -218,18 +214,14 @@ const call = async <T>(
 // Sharing and joining
 // ---------------------------------------------------------------------------
 
-const personalDatesForGroup = (sehajPathId: string): string[] => {
-  const meta = Object.entries(store.getState().sync.meta).find(
-    ([, entry]) => entry.groupId === sehajPathId
-  );
-  if (!meta) {
+const personalDatesForPath = (localPathId?: number): string[] => {
+  if (localPathId === undefined) {
     return [];
   }
-  const pathId = Number(meta[0]);
+  const state = store.getState();
   const dates =
-    store
-      .getState()
-      .paths.dates.find((entry) => entry.pathid === pathId)
+    state.paths.dates
+      .find((entry) => entry.pathid === localPathId)
       ?.dates.map((date) => date.date) ?? [];
 
   // `enableSharing` deliberately remains compatible with the v3 API contract
@@ -246,14 +238,24 @@ const personalDatesForGroup = (sehajPathId: string): string[] => {
   });
 };
 
-export const enableSharing = (sehajPathId: string) =>
+const sendSharingDates = (sehajPathId: string, localPathId?: number) =>
   call('Could not turn on group reading.', (headers) =>
     sehajPathMembersControllerEnableSharing({
       path: { sehajPathId },
-      body: { dates: personalDatesForGroup(sehajPathId) },
+      body: { dates: personalDatesForPath(localPathId) },
       headers,
     })
   );
+
+/**
+ * Enable sharing and carry the owner's pre-share reading history with it.
+ *
+ * Passing the local id is important for the first share: metadata is normally
+ * refreshed with the group id, but a user can create a path and share it
+ * before that refresh completes.
+ */
+export const enableSharing = (sehajPathId: string, localPathId?: number) =>
+  sendSharingDates(sehajPathId, localPathId);
 
 /** Rename a shared path through its canonical group id. */
 export const renameSharedPath = (
@@ -438,27 +440,6 @@ export const listSharedReadingDays = (
     })
   );
 
-/** Previous collaborators, scoped to the current admin and this target path. */
-export const listSuggestedMembers = (): Promise<GroupResult<SuggestedMember[]>> =>
-  call('Could not load people you have read with.', (headers) =>
-    sehajPathMembersControllerSuggestedMembers({
-      headers,
-    })
-  );
-
-/** Add one suggested collaborator as an active member, idempotently. */
-export const addMember = (
-  sehajPathId: string,
-  userId: string
-): Promise<GroupResult<SehajPathMember>> =>
-  call('Could not add this member.', (headers) =>
-    sehajPathMembersControllerAddMember({
-      path: { sehajPathId },
-      body: { userId },
-      headers,
-    })
-  );
-
 /**
  * Where a member's picture lives.
  *
@@ -498,18 +479,19 @@ export const avatarHeaders = (): Record<string, string> | undefined => {
  * which day it is showing and a server-side default would silently disagree
  * with the date in the header.
  */
-export const loadPlan = (
+export const loadPlan = async (
   sehajPathId: string,
   from: Date,
   to: Date
-): Promise<GroupResult<{ stateVersion: number; slots: SehajPathSlot[] }>> =>
-  call('Could not load the schedule.', (headers) =>
+): Promise<GroupResult<{ stateVersion: number; slots: SehajPathSlot[] }>> => {
+  return call('Could not load the schedule.', (headers) =>
     sehajPathSlotsControllerFindPlan({
       path: { sehajPathId },
       query: { from: from.toISOString(), to: to.toISOString() },
       headers,
     })
   );
+};
 
 /**
  * Book a time for yourself.
@@ -522,12 +504,17 @@ export const loadPlan = (
 export const bookSlot = (
   sehajPathId: string,
   startsAt: Date,
-  endsAt: Date
+  endsAt: Date,
+  recurrence?: Pick<CreateSlotDto, 'recurrenceRule' | 'recurrenceTimezone'>
 ): Promise<GroupResult<SehajPathSlot>> =>
   call('Could not book that time.', (headers) =>
     sehajPathSlotsControllerCreate({
       path: { sehajPathId },
-      body: { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
+      body: {
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        ...(recurrence ?? {}),
+      },
       headers,
     })
   );
@@ -535,11 +522,13 @@ export const bookSlot = (
 /** Cancel an upcoming slot owned by the current member. */
 export const cancelSlot = (
   sehajPathId: string,
-  slotId: string
+  slotId: string,
+  scope?: 'OCCURRENCE' | 'THIS_AND_FUTURE'
 ): Promise<GroupResult<SehajPathSlot>> =>
   call('Could not cancel that turn.', (headers) =>
     sehajPathSlotsControllerCancel({
       path: { sehajPathId, slotId },
+      ...(scope ? { query: { scope } } : {}),
       headers,
     })
   );
@@ -549,12 +538,22 @@ export const updateSlot = (
   sehajPathId: string,
   slotId: string,
   startsAt: Date,
-  endsAt: Date
+  endsAt: Date,
+  editScope?: 'OCCURRENCE' | 'THIS_AND_FUTURE',
+  recurrence?: Pick<UpdateSlotDto, 'recurrenceRule' | 'recurrenceTimezone'>,
+  /** End the series before this turn and keep this turn as a one-time turn. */
+  stopRepeating?: boolean
 ): Promise<GroupResult<SehajPathSlot>> =>
   call('Could not update that turn.', (headers) =>
     sehajPathSlotsControllerUpdate({
       path: { sehajPathId, slotId },
-      body: { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
+      body: {
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        ...(editScope ? { editScope } : {}),
+        ...(recurrence ?? {}),
+        ...(stopRepeating ? { stopRepeating: true } : {}),
+      },
       headers,
     })
   );
@@ -563,19 +562,30 @@ export const updateSlot = (
 // Reading
 // ---------------------------------------------------------------------------
 
-/** Start a live reading; a booked slot is optional and only grants takeover priority. */
-export const startReading = (sehajPathId: string): Promise<GroupResult<SehajPathSession>> =>
+/** Start a live reading; occurrence context prevents a stale calendar tap from becoming unscheduled. */
+export const startReading = (
+  sehajPathId: string,
+  occurrenceId?: string
+): Promise<GroupResult<SehajPathSession>> =>
   call('Could not start reading.', (headers) =>
     sehajPathSessionsControllerStart({
       path: { sehajPathId },
+      body: occurrenceId ? { occurrenceId } : {},
       headers,
     })
   );
 
 /** Request the server-authoritative hand-off for an active booked slot. */
-export const takeoverReading = (sehajPathId: string): Promise<GroupResult<SehajPathSession>> =>
+export const takeoverReading = (
+  sehajPathId: string,
+  occurrenceId?: string
+): Promise<GroupResult<SehajPathSession>> =>
   call('Could not take over the reading.', (headers) =>
-    sehajPathSessionsControllerTakeover({ path: { sehajPathId }, headers })
+    sehajPathSessionsControllerTakeover({
+      path: { sehajPathId },
+      body: occurrenceId ? { occurrenceId } : {},
+      headers,
+    })
   );
 
 /** Whoever is reading right now, or null when nobody is. */

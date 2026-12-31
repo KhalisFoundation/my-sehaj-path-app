@@ -1871,7 +1871,7 @@
             "bearer": []
           }
         ],
-        "summary": "Turn group reading on for a path the caller owns, or confirm that an\nactive admin may manage an already-shared path.\n\nUpdates one column on the existing path — it never creates a second path\nrow — and inserts the owner's ADMIN membership in the same transaction\nwhen transitioning a personal path to shared reading.",
+        "summary": "Turn group reading on for a path the caller owns, or confirm that an\nactive admin may manage an already-shared path.\n\nUpdates the existing path — it never creates a second path row — and\ninserts the owner's ADMIN membership in the same transaction when\ntransitioning a personal path to shared reading.",
         "tags": [
           "sehaj-path"
         ]
@@ -2019,121 +2019,7 @@
         ]
       }
     },
-    "/sehaj-path/suggested-members": {
-      "get": {
-        "operationId": "SehajPathMembersController_suggestedMembers",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SuggestedMember"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Previous collaborators the signed-in user may add to a new shared path.",
-        "tags": [
-          "sehaj-path"
-        ]
-      }
-    },
     "/sehaj-path/paths/{sehajPathId}/members": {
-      "post": {
-        "operationId": "SehajPathMembersController_addMember",
-        "parameters": [
-          {
-            "name": "sehajPathId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddMemberDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SehajPathMember"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, invalid or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Admins only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Path or user not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Add a previous collaborator immediately; no approval queue is involved.",
-        "tags": [
-          "sehaj-path"
-        ]
-      },
       "get": {
         "operationId": "SehajPathMembersController_listMembers",
         "parameters": [
@@ -2869,7 +2755,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. Also returned when the range is so long that a single recurring series would produce more than 5,000 turns in it — about 13.7 years for a daily series. Ask for a shorter range.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2904,7 +2790,7 @@
             "bearer": []
           }
         ],
-        "summary": "The plan for a date range.\n\n`stateVersion` comes back with it: the app caches the plan against that\nnumber and refetches only when group state has actually moved, which is\nwhat keeps idle members costing nothing.",
+        "summary": "The plan for a date range.\n\nRecurring turns are projected into the range rather than stored. One series\nmay produce at most 5,000 turns in a single request (about 13.7 years of a\ndaily series); a longer range is refused with 400 and nothing is returned,\none-time turns included. A range that starts more than 100 years ahead\nreturns no recurring turns.\n\n`stateVersion` comes back with it: the app caches the plan against that\nnumber and refetches only when group state has actually moved, which is\nwhat keeps idle members costing nothing.",
         "tags": [
           "sehaj-path"
         ]
@@ -2945,7 +2831,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. For a recurring turn this includes a turn longer than its repeat interval (24 hours daily, 7 days weekly, 28 days monthly, 365 days yearly).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2985,7 +2871,7 @@
             }
           },
           "409": {
-            "description": "That time overlaps a slot already booked",
+            "description": "That time overlaps a slot already booked, or a recurring series overlaps another series. A new open-ended series is checked against the others for the next 12 years.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3049,7 +2935,7 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Validation failed. A rule sent with a change is used as sent: it must match the edited turn, or the request is refused. A turn longer than its repeat interval is also refused.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3079,7 +2965,7 @@
             }
           },
           "409": {
-            "description": "Overlaps another slot, or has already started",
+            "description": "Overlaps another slot or series, or has already started. For THIS_AND_FUTURE: the turn has already finished, or a later turn in the series is being read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3094,7 +2980,7 @@
             "bearer": []
           }
         ],
-        "summary": "Move a slot or change its length. The reader is not changed here.",
+        "summary": "Move a slot or change its length. The reader is not changed here.\n\nFor a recurring turn, `editScope: THIS_AND_FUTURE` changes the series from\nthis turn onward. It is refused (409) when this turn has already finished,\nor when a later turn in the series is being read right now.",
         "tags": [
           "sehaj-path"
         ]
@@ -3115,6 +3001,32 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "description": "For a recurring turn: OCCURRENCE (default) or THIS_AND_FUTURE. `editScope` is accepted as the same thing.",
+            "schema": {
+              "enum": [
+                "OCCURRENCE",
+                "THIS_AND_FUTURE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "editScope",
+            "required": false,
+            "in": "query",
+            "description": "Alias of `scope`, matching the name PATCH uses.",
+            "schema": {
+              "enum": [
+                "OCCURRENCE",
+                "THIS_AND_FUTURE"
+              ],
               "type": "string"
             }
           }
@@ -3159,6 +3071,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The slot has finished, or somebody is reading it. For THIS_AND_FUTURE: the turn has already finished, or a later turn in the series is being read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3166,7 +3088,7 @@
             "bearer": []
           }
         ],
-        "summary": "Give up a time.\n\nThe reader may release their own, including one an admin assigned to them.\nAn admin may cancel anybody's.",
+        "summary": "Give up a time.\n\nThe reader may release their own, including one an admin assigned to them.\nAn admin may cancel anybody's.\n\nFor a recurring turn, `scope=THIS_AND_FUTURE` (or `editScope`, the same\nthing) cancels the rest of the series from this turn. It is refused (409)\nwhen this turn has already finished, or when a later turn in the series is\nbeing read right now. Cancelling a single turn (`OCCURRENCE`, the default)\nis not affected.",
         "tags": [
           "sehaj-path"
         ]
@@ -3259,6 +3181,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSessionDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Resumed the turn they already had after a dropped connection. Nothing was created, so this is 200 rather than 201.",
@@ -3326,7 +3258,7 @@
             "bearer": []
           }
         ],
-        "summary": "Take the turn and start reading.\n\nA member may start a normal reading without a booked slot. If they own a\nbooked slot covering now, the new session is associated with that slot;\notherwise `slotId` remains null and the calendar is untouched.",
+        "summary": "Take the turn and start reading.\n\nA member may start a normal reading without a booked slot. If they own a\nbooked slot or an open/assigned recurring occurrence covering now, the\nsession retains that scheduling context. Recurring turns are recorded only\non the session; they never create a child slot row.",
         "tags": [
           "sehaj-path"
         ]
@@ -3345,6 +3277,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSessionDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -6920,6 +6862,13 @@
             "description": "Scroll offset within the ang, so a member who joins or returns on another\ndevice resumes at the saved line instead of the top of the page.",
             "minimum": 0
           },
+          "readDates": {
+            "description": "Calendar days for this path. A personal path contains its owner's days;\na public path contains the deduplicated shared days from every member.\nV2 is therefore a complete initial streak snapshot for every role.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "completionDate": {
             "type": "integer",
             "nullable": true,
@@ -6928,6 +6877,14 @@
           "startDate": {
             "type": "integer",
             "description": "Canonical date the path began (milliseconds since epoch). Every member\nuses this same value when calculating elapsed days and projections."
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "When this path was first created (milliseconds since epoch)."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "description": "Last path update (milliseconds since epoch)."
           },
           "sharing": {
             "example": "PUBLIC",
@@ -6982,6 +6939,8 @@
           "scrollPosition",
           "completionDate",
           "startDate",
+          "createdAt",
+          "updatedAt",
           "sharing",
           "relationship",
           "stateVersion",
@@ -7096,42 +7055,6 @@
           "progress",
           "memberCount",
           "stateVersion"
-        ]
-      },
-      "SuggestedMember": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "displayLabel": {
-            "type": "string"
-          },
-          "hasAvatar": {
-            "type": "boolean"
-          },
-          "avatarUpdatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "userId",
-          "displayLabel",
-          "hasAvatar"
-        ]
-      },
-      "AddMemberDto": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "userId"
         ]
       },
       "SehajPathMember": {
@@ -7366,6 +7289,30 @@
             ],
             "type": "string"
           },
+          "recurrenceTemplateId": {
+            "type": "string",
+            "description": "Present only on a generated occurrence; old clients can ignore it."
+          },
+          "isRecurring": {
+            "type": "boolean",
+            "description": "Lets newer clients decorate a normal slot as part of a recurring series."
+          },
+          "isVirtual": {
+            "type": "boolean",
+            "description": "A projected recurrence item, not yet a booked slot row."
+          },
+          "occurrenceStartsAt": {
+            "type": "string",
+            "description": "The original recurrence occurrence this item represents.",
+            "format": "date-time"
+          },
+          "recurrenceRule": {
+            "type": "string",
+            "description": "Present on recurring plan entries so newer clients can edit the series."
+          },
+          "recurrenceTimezone": {
+            "type": "string"
+          },
           "id": {
             "type": "string",
             "example": "0f8fad5b-d9cb-469f-a165-70867728950e"
@@ -7448,9 +7395,21 @@
           "readerMemberId": {
             "type": "string",
             "nullable": true,
-            "description": "Who reads.\n\nOmit to book for yourself. An admin may pass another active member's id to\nassign the time to them, or `null` to leave the slot open for anybody to\nclaim. A non-admin passing anything but their own id is refused.",
+            "description": "Who reads.\n\nOmit to book for yourself. An admin may pass another active member's id to\nassign the time to them, or `null` to leave a one-time slot open for\nanybody to claim. Recurring turns must be assigned to a member. A\nnon-admin passing anything but their own id is refused.",
             "example": "8f14e45f-ceea-467a-9575-1b1c1d1e1f20",
             "format": "uuid"
+          },
+          "recurrenceRule": {
+            "type": "string",
+            "description": "RFC-5545 subset used by the repeat picker: DAILY, WEEKLY, MONTHLY, or\nYEARLY, with the selected day/date encoded by the client when needed.",
+            "maxLength": 200,
+            "example": "FREQ=WEEKLY;BYDAY=TH"
+          },
+          "recurrenceTimezone": {
+            "type": "string",
+            "description": "IANA zone that preserves the local clock time through DST.",
+            "maxLength": 100,
+            "example": "Asia/Kolkata"
           },
           "startsAt": {
             "format": "date-time",
@@ -7480,12 +7439,67 @@
             "type": "string",
             "description": "New end time. Omit to keep the stored one.",
             "format": "date-time"
+          },
+          "editScope": {
+            "description": "Whether to edit only this turn or this and future recurring turns.",
+            "enum": [
+              "OCCURRENCE",
+              "THIS_AND_FUTURE"
+            ],
+            "type": "string"
+          },
+          "recurrenceRule": {
+            "type": "string",
+            "description": "A changed repeat rule is meaningful only for this and following turns.\nOlder clients omit both fields and therefore retain occurrence-only edits.",
+            "maxLength": 200,
+            "example": "FREQ=WEEKLY;BYDAY=TH"
+          },
+          "recurrenceTimezone": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "Asia/Kolkata"
+          },
+          "stopRepeating": {
+            "type": "boolean",
+            "description": "Stop repeating from this turn: the series ends before it, and this turn (with any new time) is kept as a one-time turn. Earlier turns are kept. Requires editScope THIS_AND_FUTURE and no repeat rule. The response is that NEW one-time turn, with its own id, not the occurrence id sent in the URL: use the returned slot and refetch the plan."
+          }
+        }
+      },
+      "StartSessionDto": {
+        "type": "object",
+        "properties": {
+          "occurrenceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The active projected recurring occurrence being taken."
           }
         }
       },
       "SehajPathSession": {
         "type": "object",
         "properties": {
+          "recurrenceTemplateId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Present when the actual reading began inside a recurring turn."
+          },
+          "recurrenceOccurrenceStartsAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Stable original RRULE occurrence identity for history and plan overlays.",
+            "format": "date-time"
+          },
+          "scheduledStartsAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Effective scheduled window snapshot for a recurring reading.",
+            "format": "date-time"
+          },
+          "scheduledEndsAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
           "slotEndsAt": {
             "type": "string",
             "nullable": true,
@@ -8242,6 +8256,25 @@
             "minLength": 1,
             "maxLength": 80,
             "example": "sehaj-path-turn-updated"
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Original turn start for notification navigation; older apps ignore it.",
+            "format": "date-time"
+          },
+          "pathName": {
+            "type": "string",
+            "description": "Display name of the Sehaj Path involved in a path-specific notification.\nKept as data so iOS tap handling does not need to parse notification copy.",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Morning Sehaj Path"
+          },
+          "adminName": {
+            "type": "string",
+            "description": "The person who performed a path-specific action, when applicable.",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Amrit"
           },
           "baniId": {
             "type": "string",

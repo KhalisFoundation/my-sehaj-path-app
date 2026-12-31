@@ -1,7 +1,10 @@
 import { PermissionsAndroid, Platform } from 'react-native';
-import messaging, {
+import {
+  getInitialNotification,
   getMessaging,
   getToken,
+  onNotificationOpenedApp,
+  onTokenRefresh,
   type FirebaseMessagingTypes,
 } from '@react-native-firebase/messaging';
 import notifee, {
@@ -10,6 +13,7 @@ import notifee, {
   EventType,
 } from '@notifee/react-native';
 import { pushControllerRegister, pushControllerRemove } from '@api/generated/sdk.gen';
+import NetInfo from '@react-native-community/netinfo';
 import { logBreadcrumb, recordError } from './crashlytics';
 import {
   emitPushTap,
@@ -21,6 +25,11 @@ import {
 const CHANNEL_ID = 'general';
 const INITIAL_NOTIFICATION_RETRY_DELAY_MS = 250;
 const INITIAL_NOTIFICATION_MAX_RETRIES = 8;
+
+// Preserve the previous lazy initialization timing: this module is imported by
+// many screens, but Firebase Messaging is only needed when one of the push
+// flows actually runs.
+const getDefaultMessaging = () => getMessaging();
 
 const ensureAndroidNotificationChannel = async (): Promise<void> => {
   if (Platform.OS !== 'android') {
@@ -62,9 +71,27 @@ export const isTurnNotificationType = (value: unknown): boolean => {
   const normalised = normaliseNotificationType(text);
   return (
     normalised === 'sehaj-path-turn-updated' ||
+    normalised === 'sehaj-path-turn-cancelled' ||
     normalised === 'sehaj-path-turn-reminder' ||
+    normalised === 'sehaj-path-turn-booked' ||
     normalised === 'turn-updated' ||
-    normalised === 'turn-reminder'
+    normalised === 'turn-cancelled' ||
+    normalised === 'turn-reminder' ||
+    normalised === 'turn-booked'
+  );
+};
+
+/** A removal does not have a readable path any more, so its tap returns Home. */
+export const isPathMembershipRemovedNotificationType = (value: unknown): boolean => {
+  const text = asText(value);
+  if (!text) {
+    return false;
+  }
+  const normalised = normaliseNotificationType(text);
+  return (
+    normalised === 'sehaj-path-membership-removed' ||
+    normalised === 'path-membership-removed' ||
+    normalised === 'membership-removed'
   );
 };
 
@@ -78,6 +105,11 @@ const inferTurnNotificationType = (data: NotificationData): string | undefined =
   const text = candidates.join(' ').toLowerCase();
   if (/sehaj\s+path.*turn.*updated|turn.*updated/.test(text)) {
     return 'sehaj-path-turn-updated';
+  }
+  if (
+    /sehaj\s+path.*turn.*(deleted|removed|cancelled)|turn.*(deleted|removed|cancelled)/.test(text)
+  ) {
+    return 'sehaj-path-turn-cancelled';
   }
   if (/sehaj\s+path.*turn.*(coming|start)|turn.*(coming|start)/.test(text)) {
     return 'sehaj-path-turn-reminder';
@@ -135,8 +167,7 @@ let tapHandlersRegistered = false;
  * Retry for two seconds so a tap cannot be turned into a plain Home launch.
  */
 const readInitialRemoteNotification = (attempt = 0): void => {
-  messaging()
-    .getInitialNotification()
+  getInitialNotification(getDefaultMessaging())
     .then((message) => {
       if (message !== null) {
         emitRemoteMessageTap(message);
@@ -153,6 +184,9 @@ const readInitialRemoteNotification = (attempt = 0): void => {
 };
 
 const readInitialNotifeeNotification = (attempt = 0): void => {
+  // Notifee notifications are local notifications and therefore never appear
+  // in FCM's initial-message API. Keep this separate cold-start check so a
+  // press on a foreground-created notification is routed exactly as before.
   notifee
     .getInitialNotification()
     .then((initialNotification) => {
@@ -187,7 +221,7 @@ export const registerPushNotificationTapHandlers = (): void => {
   tapHandlersRegistered = true;
 
   try {
-    messaging().onNotificationOpenedApp(emitRemoteMessageTap);
+    onNotificationOpenedApp(getDefaultMessaging(), emitRemoteMessageTap);
     readInitialRemoteNotification();
   } catch (error) {
     recordError(error, 'push: notification-open handler registration failed');
@@ -240,7 +274,15 @@ export const displayPushMessage = async (
     await notifee.displayNotification({
       title: title ?? 'Khalis',
       body: body ?? '',
-      data: message.data,
+      // Notifee owns the foreground notification that is later pressed. Keep
+      // the visible title/body in its data as well, otherwise the tap event
+      // only carries the route/type and the app cannot build a useful
+      // membership-removal dialog.
+      data: {
+        ...(message.data ?? {}),
+        ...(title ? { title } : {}),
+        ...(body ? { body } : {}),
+      },
       android: androidNotification(),
       // FCM does not present notification payloads while the app is active.
       // Explicitly request the iOS foreground banner/list and sound so a
@@ -316,6 +358,58 @@ export const detachPushDevice = async (): Promise<void> => {
   }
 };
 
+/**
+ * What a registration request came to. `no-response` means the request got no
+ * HTTP response at all — the device was offline, the connection dropped, or it
+ * timed out. That is not a fault; the server answering with an error is, and is
+ * thrown instead.
+ */
+type RegistrationOutcome = 'registered' | 'no-response';
+
+const NO_RESPONSE_BREADCRUMB = 'push: registration got no response from the server';
+
+/**
+ * Try `attempt` once more, as soon as the device reports a usable connection.
+ *
+ * Registration runs as the app opens, which is exactly when a phone is often
+ * still between networks. Without this, a missed registration waited for the
+ * next launch. NetInfo reports the current state immediately on subscribing, so
+ * a device that is already back online retries straight away. One retry only:
+ * it cannot loop.
+ */
+const retryWhenOnline = (attempt: () => Promise<RegistrationOutcome>): (() => void) => {
+  let done = false;
+  // Declared before subscribing: NetInfo calls the listener synchronously,
+  // inside `addEventListener`, whenever it already knows the state (always, as
+  // App subscribes at startup). A `const` assigned from the call was not set
+  // yet there, so the retry threw instead of running.
+  let unsubscribe: (() => void) | undefined;
+  unsubscribe = NetInfo.addEventListener((state) => {
+    const online = state.isConnected === true && state.isInternetReachable !== false;
+    if (done || !online) {
+      return;
+    }
+    done = true;
+    unsubscribe?.();
+    attempt()
+      .then((outcome) => {
+        if (outcome === 'no-response') {
+          logBreadcrumb(NO_RESPONSE_BREADCRUMB);
+        }
+      })
+      .catch((error) => recordError(error, 'push: registration retry failed'));
+  });
+  // Already online: the listener ran during the call above, before it could
+  // unsubscribe itself.
+  if (done) {
+    unsubscribe();
+  }
+  return () => {
+    done = true;
+    unsubscribe?.();
+  };
+};
+
 /** Requests permission, registers the current token, and tracks token rotation. */
 export const registerPushNotifications = async (authToken?: string | null): Promise<() => void> => {
   try {
@@ -331,10 +425,10 @@ export const registerPushNotifications = async (authToken?: string | null): Prom
       }
     }
 
-    // Notifee owns the local notification presentation used by both the
-    // foreground handler and the Android channel. Request its permission as
-    // well as Firebase's permission; asking Firebase alone can leave the
-    // Notifee presentation path denied (especially on iOS).
+    // Notifee owns local notification presentation on both platforms, and
+    // requests the same iOS notification authorization as FCM. Do not also
+    // call RNFirebase's deprecated requestPermission API: a second request
+    // cannot grant anything extra and only duplicates the system check.
     const notifeePermission = await notifee.requestPermission();
     if (notifeePermission.authorizationStatus === NotifeeAuthorizationStatus.DENIED) {
       return () => undefined;
@@ -345,16 +439,7 @@ export const registerPushNotifications = async (authToken?: string | null): Prom
     // a Notifee channel for us when the app process is suspended.
     await ensureAndroidNotificationChannel();
 
-    const permission = await messaging().requestPermission();
-    const allowed =
-      Platform.OS === 'android' ||
-      permission === messaging.AuthorizationStatus.AUTHORIZED ||
-      permission === messaging.AuthorizationStatus.PROVISIONAL;
-    if (!allowed) {
-      return () => undefined;
-    }
-
-    const register = async (token: string): Promise<void> => {
+    const register = async (token: string): Promise<RegistrationOutcome> => {
       const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
       const result = await pushControllerRegister({
         // Pass the current SSO token through the generated operation. This is
@@ -371,21 +456,33 @@ export const registerPushNotifications = async (authToken?: string | null): Prom
 
       if (result.error !== undefined || result.data === undefined) {
         const status = 'response' in result ? result.response?.status ?? 0 : 0;
-        throw new Error(
-          status > 0
-            ? `Push device registration failed with HTTP ${status}`
-            : 'Push device registration failed'
-        );
+        if (status === 0) {
+          return 'no-response';
+        }
+        throw new Error(`Push device registration failed with HTTP ${status}`);
       }
+      return 'registered';
     };
 
-    await register(await messaging().getToken());
-    const unsubscribe = messaging().onTokenRefresh((token) => {
-      register(token).catch((error) =>
-        recordError(error, 'push: token refresh registration failed')
-      );
+    const messaging = getDefaultMessaging();
+    let stopRetry: () => void = () => undefined;
+    if ((await register(await getToken(messaging))) === 'no-response') {
+      logBreadcrumb(NO_RESPONSE_BREADCRUMB);
+      stopRetry = retryWhenOnline(async () => register(await getToken(messaging)));
+    }
+    const unsubscribe = onTokenRefresh(messaging, (token) => {
+      register(token)
+        .then((outcome) => {
+          if (outcome === 'no-response') {
+            logBreadcrumb(NO_RESPONSE_BREADCRUMB);
+          }
+        })
+        .catch((error) => recordError(error, 'push: token refresh registration failed'));
     });
-    return unsubscribe;
+    return () => {
+      stopRetry();
+      unsubscribe();
+    };
   } catch (error) {
     recordError(error, 'push: registration failed');
     return () => undefined;

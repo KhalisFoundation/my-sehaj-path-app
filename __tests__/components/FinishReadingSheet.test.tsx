@@ -124,4 +124,21 @@ describe('the same sheet, seen by somebody who was watching', () => {
     expect(queryByText('Cancel')).toBeNull();
     expect(queryByText('Finish & Log')).toBeNull();
   });
+
+  it('drops the blurred backdrop at once on close, so no white veil lingers over the reader', () => {
+    const props = { startAng: 745, currentAng: 752, onConfirm, onCancel };
+    const { getByLabelText, queryByLabelText, rerender } = render(
+      <Provider store={store}>
+        <FinishReadingSheet visible {...props} />
+      </Provider>
+    );
+    expect(getByLabelText('Close')).toBeTruthy();
+
+    rerender(
+      <Provider store={store}>
+        <FinishReadingSheet visible={false} {...props} />
+      </Provider>
+    );
+    expect(queryByLabelText('Close')).toBeNull();
+  });
 });

@@ -3,19 +3,8 @@ import { recordError } from '../utils/crashlytics';
 import { refreshPathsFromServer } from './applyServerResponse';
 import { store } from './index';
 import { outbox, persistence } from './instance';
-import {
-  markCatchUpSyncDone,
-  markPathEdited,
-  requestSyncConfirmation,
-  setCatchUpSyncRunning,
-} from './slices/syncSlice';
-import {
-  hasSendablePathOps,
-  hasWorkBlockingPull,
-  isPathOpBlocked,
-  isSilentPathOp,
-  markSilentPathOp,
-} from './syncWork';
+import { markCatchUpSyncDone, markPathEdited, setCatchUpSyncRunning } from './slices/syncSlice';
+import { hasWorkBlockingPull, isPathOpBlocked, markSilentPathOp } from './syncWork';
 import { getActiveReaderPath } from './activeReaderPath';
 
 export { getActiveReaderPath, setActiveReaderPath } from './activeReaderPath';
@@ -151,9 +140,7 @@ export const onReconnect = async (): Promise<void> => {
     return;
   }
   try {
-    if (promoteDirtyScroll(true)) {
-      store.dispatch(requestSyncConfirmation());
-    }
+    promoteDirtyScroll(true);
     if (hasPendingWork()) {
       await outbox.flushNow();
     }
@@ -167,35 +154,6 @@ export const onReconnect = async (): Promise<void> => {
 };
 
 export const onScreenBlur = async (): Promise<void> => {
-  const hadRealEdit =
-    canSyncNow() &&
-    hasSendablePathOps(store) &&
-    Object.entries(store.getState().sync.pathOps).some(
-      ([pathId, op]) => !isSilentPathOp(Number(pathId), op.localUpdatedAt)
-    );
-
-  /**
-   * The user moved their reading position without saving a line.
-   *
-   * This must be read BEFORE promotion, and it is what makes the confirmation
-   * deterministic. Leaving the reader used to announce only when the explicit
-   * leave-save happened to create an op — and it only does that when the
-   * debounced scroll checkpoint had NOT already written the same position
-   * (`unchangedSinceOpen` in PathScreen returns early otherwise). So pausing
-   * before pressing Home silently swallowed the message while tapping straight
-   * away showed it: the same action reported differently depending on timing,
-   * and paragraph mode (where pauses are more likely) almost never announced.
-   *
-   * A dirty scroll is real reading progress that this checkpoint uploads, so it
-   * deserves the same confirmation as an explicit save.
-   */
-  const movedReadingPosition =
-    canSyncNow() && Object.keys(store.getState().sync.scrollDirty).length > 0;
-
   promoteDirtyScroll();
-
-  if (hadRealEdit || movedReadingPosition) {
-    store.dispatch(requestSyncConfirmation());
-  }
   await onCheckpoint();
 };

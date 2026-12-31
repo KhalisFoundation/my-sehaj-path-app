@@ -41,6 +41,20 @@ export const addLocalDays = (value: ConfigType, amount: number): Date =>
 export const isSameLocalDay = (left: ConfigType, right: ConfigType): boolean =>
   dayjs(left).isSame(dayjs(right), 'day');
 
+export const formatUpcomingTurnDay = (
+  startsAt: ConfigType,
+  now: ConfigType = new Date()
+): string => {
+  const start = dayjs(startsAt);
+  if (start.isSame(dayjs(now), 'day')) {
+    return 'Today';
+  }
+  if (start.isSame(dayjs(now).add(1, 'day'), 'day')) {
+    return 'Tomorrow';
+  }
+  return start.format('D MMM YYYY');
+};
+
 type DateTimeLocales = string | string[] | undefined;
 
 const formatLocalDateTime = (
@@ -63,6 +77,13 @@ export const formatCalendarDate = (value: ConfigType, locales?: DateTimeLocales)
 
 export const formatTime = (value: ConfigType, locales?: DateTimeLocales): string =>
   formatLocalDateTime(value, locales, { hour: 'numeric', minute: '2-digit' });
+
+export const formatTurnTimeRange = (start: ConfigType, end: ConfigType): string => {
+  const crossesMidnight = !isSameLocalDay(start, end);
+  const label = (value: ConfigType) =>
+    crossesMidnight ? `${dayjs(value).format('D MMM')}, ${formatTime(value)}` : formatTime(value);
+  return `${label(start)} - ${label(end)}`;
+};
 
 export const formatDateTime = (value: ConfigType, locales?: DateTimeLocales): string =>
   formatLocalDateTime(value, locales, {
@@ -108,3 +129,20 @@ export const isSameOrAfterDateTime = (left: ConfigType, right: ConfigType): bool
   dayjs(left).isSameOrAfter(dayjs(right));
 
 export const parseLegacyPathDate = (value: string): Dayjs => dayjs(value, 'D-MMMM-YYYY', true);
+
+/**
+ * Completed paths exist in both the original `D-MMMM-YYYY` storage format and
+ * newer server-backed formats. Keep that migration detail out of card UI.
+ */
+export const formatPathCompletionDate = (value: string): string => {
+  const legacy = parseLegacyPathDate(value);
+  if (legacy.isValid()) {
+    return legacy.format('D MMM YYYY');
+  }
+
+  // A string of digits is an epoch value, not a year. `dayjs('179…')` treats
+  // it as an invalid date on some platforms, so pass the numeric value through.
+  const epoch = /^\d+$/.test(value) ? Number(value) : null;
+  const date = epoch !== null && Number.isSafeInteger(epoch) ? dayjs(epoch) : dayjs(value);
+  return date.isValid() ? date.format('D MMM YYYY') : value;
+};

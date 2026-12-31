@@ -1,4 +1,4 @@
-import { sortPathsForHome } from '../../store/pathOrdering';
+import { isPathCompletedForHome, sortPathsForHome } from '../../store/pathOrdering';
 import type { PathData } from '../../types';
 import type { SyncMeta } from '../../store/slices/syncSlice';
 
@@ -35,5 +35,19 @@ describe('sortPathsForHome', () => {
   it('keeps local-only paths in their current order until they are uploaded', () => {
     const ordered = sortPathsForHome([path(3), path(2)], { 2: meta(), 3: meta() });
     expect(ordered.map((entry) => entry.pathId)).toEqual([3, 2]);
+  });
+});
+
+describe('isPathCompletedForHome', () => {
+  it('recognizes the final verse as complete even before a completion date is returned', () => {
+    expect(isPathCompletedForHome({ saveData: { angNumber: 1430, verseId: 60403 } })).toBe(true);
+  });
+
+  it('keeps the first verse of the final ang in progress despite its 100% progress value', () => {
+    expect(isPathCompletedForHome({ saveData: { angNumber: 1430, verseId: 60300 } })).toBe(false);
+  });
+
+  it('does not trust a stale completion date for a partial checkpoint', () => {
+    expect(isPathCompletedForHome({ saveData: { angNumber: 300, verseId: 12000 } })).toBe(false);
   });
 });

@@ -23,8 +23,7 @@ interface Props {
    * requested with `avatarHeaders()`; the URL alone is not enough.
    */
   avatarUriFor?: (member: SehajPathMember) => string | null;
-  onAdd: () => void;
-  onShare?: () => void;
+  onShare: () => void;
   inviteStatus?: 'unknown' | 'none' | 'active' | 'expired';
   inviteExpiryHours?: number | null;
   onInviteExpiryChange?: (hours: number | null) => void;
@@ -50,7 +49,6 @@ interface Props {
 export const MembersRow = ({
   members,
   avatarUriFor,
-  onAdd,
   onShare,
   inviteStatus = 'unknown',
   inviteExpiryHours = 168,
@@ -165,61 +163,45 @@ export const MembersRow = ({
       <View style={styles.memberActions}>
         {canManageMembers && showActions && (
           <>
-            {Constants.ENABLE_IN_APP_MEMBER_ADD && (
-              <TouchableOpacity
-                onPress={onAdd}
-                style={styles.primaryAction}
-                accessibilityRole="button"
-              >
-                <Text style={styles.primaryActionText}>Add members</Text>
-              </TouchableOpacity>
-            )}
             {inviteStatus === 'unknown' ? (
               <View style={styles.inviteLoading} accessibilityLabel="Loading invite status">
                 <ActivityIndicator color={UIConstants.PRIMARY_COLOR} />
               </View>
             ) : inviteStatus === 'none' || inviteStatus === 'expired' ? (
               <View style={styles.inviteCreateSection}>
-                {inviteStatus === 'expired' && (
-                  <Text style={styles.inviteExpired}>{Constants.INVITE_LINK_EXPIRED}</Text>
-                )}
-                {inviteStatus === 'none' && (
-                  <>
-                    <Text style={styles.inviteHint}>{Constants.CREATE_LINK_HINT}</Text>
-                    <View style={styles.inviteExpiryOptions}>
-                      {[
-                        { label: Constants.EXPIRY_24_HOURS, hours: 24 },
-                        { label: Constants.EXPIRY_7_DAYS, hours: 168 },
-                        { label: Constants.EXPIRY_30_DAYS, hours: 720 },
-                        { label: Constants.NO_EXPIRY, hours: null },
-                      ].map((option) => (
-                        <TouchableOpacity
-                          key={option.label}
-                          onPress={() => onInviteExpiryChange?.(option.hours)}
-                          style={[
-                            styles.inviteExpiryOption,
-                            inviteExpiryHours === option.hours && styles.inviteExpirySelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.inviteExpiryText,
-                              inviteExpiryHours === option.hours && styles.inviteExpirySelectedText,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </>
-                )}
+                <Text style={styles.inviteHint}>{Constants.CREATE_LINK_HINT}</Text>
+                <View style={styles.inviteExpiryOptions}>
+                  {[
+                    { label: Constants.EXPIRY_24_HOURS, hours: 24 },
+                    { label: Constants.EXPIRY_7_DAYS, hours: 168 },
+                    { label: Constants.EXPIRY_30_DAYS, hours: 720 },
+                    { label: Constants.NO_EXPIRY, hours: null },
+                  ].map((option) => (
+                    <TouchableOpacity
+                      key={option.label}
+                      onPress={() => onInviteExpiryChange?.(option.hours)}
+                      style={[
+                        styles.inviteExpiryOption,
+                        inviteExpiryHours === option.hours && styles.inviteExpirySelected,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.inviteExpiryText,
+                          inviteExpiryHours === option.hours && styles.inviteExpirySelectedText,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <TouchableOpacity
                   onPress={() => {
                     if (onCreateInvite) {
-                      onCreateInvite(inviteStatus === 'none');
+                      onCreateInvite(true);
                     } else {
-                      (onShare ?? onAdd)();
+                      onShare();
                     }
                   }}
                   style={styles.secondaryAction}
@@ -230,7 +212,7 @@ export const MembersRow = ({
               </View>
             ) : (
               <TouchableOpacity
-                onPress={onShare ?? onAdd}
+                onPress={onShare}
                 style={styles.secondaryAction}
                 accessibilityRole="button"
               >

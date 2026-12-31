@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ImageBackground, ScrollView, TouchableOpacity, View } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text, AppTextInput } from '../components/AppText';
@@ -14,13 +14,14 @@ import {
 } from '@constants';
 import { CreatePathStyles as styles, SafeAreaStyle } from '@styles';
 import { createPath } from '../store/commands';
-import { sanitizePathName } from '../utils/pathName';
+import { isPathNameAtLimit, sanitizePathName } from '../utils/pathName';
 import { recordError, showErrorAlert, trackEvent } from '@utils';
 import type { RootStackParamList } from '../App';
 import { useAppSelector } from '../store/hooks';
 import { selectVisiblePaths } from '../store/selectors';
 import { getNextDefaultPathNumber } from '../store/slices/pathsSlice';
 import { HomeScreenBackground } from '../assets/Images';
+import { BackgroundImage } from '../components/BackgroundImage';
 import { startLogin } from '@auth';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreatePath'>;
@@ -37,6 +38,11 @@ export const CreatePath = ({ navigation }: Props) => {
   // CreatePath screen will calculate the next number on its own mount.
   const [defaultName] = useState(() => `Path #${getNextDefaultPathNumber(paths)}`);
   const [name, setName] = useState<string | null>(null);
+  const nameAtLimit = isPathNameAtLimit(name ?? defaultName);
+  const nameTooLongMessage = Constants.PATH_NAME_TOO_LONG.replace(
+    '{max}',
+    String(PATH_DATA.MAX_NAME_LENGTH)
+  );
   const [creating, setCreating] = useState(false);
   const [signInPromptVisible, setSignInPromptVisible] = useState(false);
   const creatingRef = useRef(false);
@@ -87,7 +93,7 @@ export const CreatePath = ({ navigation }: Props) => {
 
   return (
     <SafeAreaView style={SafeAreaStyle.safeAreaView} edges={EDGES_ALL_SIDES}>
-      <ImageBackground source={HomeScreenBackground} resizeMode="cover" style={styles.background}>
+      <BackgroundImage source={HomeScreenBackground} resizeMode="cover" style={styles.background}>
         <View style={styles.screen}>
           <BackButton
             onPress={() => navigation.goBack()}
@@ -115,9 +121,14 @@ export const CreatePath = ({ navigation }: Props) => {
                 // name, not add a line to it.
                 submitBehavior="blurAndSubmit"
                 accessibilityLabel={Constants.PATH_NAME_INPUT_LABEL}
-                style={styles.input}
+                style={[styles.input, nameAtLimit && styles.inputError]}
                 editable={!creating}
               />
+              {nameAtLimit && (
+                <Text style={styles.inputErrorText} accessibilityLiveRegion="polite">
+                  {nameTooLongMessage}
+                </Text>
+              )}
 
               <TouchableOpacity
                 onPress={handleContinue}
@@ -147,7 +158,7 @@ export const CreatePath = ({ navigation }: Props) => {
             </View>
           </ScrollView>
         </View>
-      </ImageBackground>
+      </BackgroundImage>
       <LoginRequiredDialog
         visible={signInPromptVisible}
         onClose={() => setSignInPromptVisible(false)}

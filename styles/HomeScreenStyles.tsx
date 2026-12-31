@@ -5,36 +5,41 @@ export const HomeScreenStyles = StyleSheet.create({
   backgroundImage: {
     flex: 1,
   },
-  container: {
+  scrollView: {
+    flex: 1,
     backgroundColor: UIConstants.SCREEN_OVERLAY,
+    borderWidth: 4,
+    borderColor: UIConstants.SCREEN_BORDER_COLOR,
+  },
+  container: {
     alignItems: 'center',
     justifyContent: 'center',
     padding: UIConstants.PADDING,
     flex: 1,
-    borderWidth: 4,
-    borderColor: UIConstants.SCREEN_BORDER_COLOR,
   },
   scrollContainer: {
     flexGrow: 1,
   },
   pathInProgressContianer: {
-    marginTop: UIConstants.RHYTHM * 2,
+    marginTop: UIConstants.RHYTHM,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  /**
-   * Lifts the confirmation clear of the screen edge. The shared default is
-   * flush to the bottom for the reader, where it tucks under the controls;
-   * here there is nothing beneath it, so it needs its own breathing room.
-   */
   deletedNotice: {
     bottom: UIConstants.RHYTHM * 3,
     alignItems: 'center',
   },
   pathCompletedContainer: {
-    marginTop: UIConstants.RHYTHM * 2,
+    marginTop: UIConstants.RHYTHM,
+    alignSelf: 'stretch',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  completedCardsContent: {
+    paddingHorizontal: UIConstants.RHYTHM,
+  },
+  progressDots: {
+    marginTop: UIConstants.RHYTHM,
   },
   menuButton: {
     position: 'absolute',

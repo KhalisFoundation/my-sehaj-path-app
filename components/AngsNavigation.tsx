@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, TouchableOpacity, Pressable, StyleSheet } from 'react-native';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
-import { BlurView } from '@react-native-community/blur';
+import { ModalBackdrop } from './ModalBackdrop';
 import { AngsNavigationStyle } from '@styles/AngsNavigation';
 import { CrossIcon, LeftArrowIcon, RightArrowIcon } from '@icons';
 import { PATH_DATA } from '@constants';
@@ -77,27 +77,30 @@ export const AngsNavigation = ({
 
   return (
     <View style={AngsNavigationStyle.blurView}>
-      <BlurView
-        blurType="light"
-        blurAmount={2}
-        reducedTransparencyFallbackColor="rgba(0, 0, 0, 0.3)"
+      <ModalBackdrop />
+      <Pressable
         style={StyleSheet.absoluteFill}
+        onPress={() => setIsAngsNavigationVisible(false)}
+        accessibilityLabel="Close angs navigation"
+        accessibilityRole="button"
       />
-      <View style={AngsNavigationStyle.overlayContainer}>
+      <View style={AngsNavigationStyle.overlayContainer} pointerEvents="box-none">
         <View style={AngsNavigationStyle.angsNavigationContainer}>
           <Pressable
             style={AngsNavigationStyle.crossIcon}
             onPress={() => setIsAngsNavigationVisible(false)}
+            hitSlop={8}
             accessibilityLabel="Close angs navigation"
             accessibilityRole="button"
             accessibilityHint="Tap to close angs navigation dialog"
           >
             <CrossIcon />
           </Pressable>
-          <Text style={AngsNavigationStyle.angsNavigationText}>Angs Navigation:</Text>
+          <Text style={AngsNavigationStyle.angsNavigationText}>Angs Navigation</Text>
           <View style={AngsNavigationStyle.angsNavigationInputContainer}>
             <TouchableOpacity
               onPress={() => handleNavigation(handleLeftArrow)}
+              hitSlop={8}
               accessibilityLabel="Previous ang"
               accessibilityRole="button"
               accessibilityHint="Tap to go to previous ang"
@@ -118,6 +121,7 @@ export const AngsNavigation = ({
             />
             <TouchableOpacity
               onPress={() => handleNavigation(handleRightArrow)}
+              hitSlop={8}
               accessibilityLabel="Next ang"
               accessibilityRole="button"
               accessibilityHint="Tap to go to next ang"

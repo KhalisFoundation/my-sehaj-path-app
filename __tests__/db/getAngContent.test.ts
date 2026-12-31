@@ -37,7 +37,9 @@ describe('getAngContent', () => {
     mockedInstalled.mockResolvedValue(true);
     mockedGetBani.mockResolvedValue({ getAng: jest.fn().mockResolvedValue(ANG) });
 
-    const result = await getAngContent(5);
+    const onNetworkFallback = jest.fn();
+    const result = await getAngContent(5, onNetworkFallback);
+    expect(onNetworkFallback).not.toHaveBeenCalled();
 
     expect(result).toEqual({
       success: true,
@@ -63,7 +65,9 @@ describe('getAngContent', () => {
     mockedInstalled.mockResolvedValue(false);
     mockedApi.mockResolvedValue({ success: true, data: { page: [], source: { pageNo: 1 } } });
 
-    const result = await getAngContent(1);
+    const onNetworkFallback = jest.fn();
+    const result = await getAngContent(1, onNetworkFallback);
+    expect(onNetworkFallback).toHaveBeenCalledTimes(1);
 
     expect(mockedApi).toHaveBeenCalledWith(1);
     expect(result.success).toBe(true);

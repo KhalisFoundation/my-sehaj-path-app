@@ -54,6 +54,7 @@ export const TurnsTabStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: UIConstants.BORDER_RADIUS * 2,
+    overflow: 'hidden',
   },
   weekDateCircleSelected: {
     backgroundColor: UIConstants.PRIMARY_COLOR,
@@ -184,6 +185,14 @@ export const TurnsTabStyles = StyleSheet.create({
   liveSlot: {
     backgroundColor: UIConstants.SUBTLE_SURFACE_BACKGROUND_V2,
   },
+  slotContinuesFromPreviousDay: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
+  slotContinuesIntoNextDay: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
   slotAvatar: {
     width: UIConstants.PADDING * 4,
     height: UIConstants.PADDING * 4,
@@ -234,7 +243,7 @@ export const TurnsTabStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
-    marginVertical: UIConstants.RHYTHM * 2,
+    marginTop: UIConstants.RHYTHM,
     minWidth: UIConstants.PADDING * 10,
     minHeight: UIConstants.PADDING * 4,
     paddingHorizontal: UIConstants.PADDING * 2,
@@ -245,5 +254,140 @@ export const TurnsTabStyles = StyleSheet.create({
     color: UIConstants.NAV_TEXT_COLOR,
     fontFamily: font.Baloo_Paaji_2_Regular,
     fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsBackdrop: {
+    paddingHorizontal: UIConstants.PADDING * 1.5,
+  },
+  turnOptionsCard: {
+    width: '100%',
+    maxWidth: UIConstants.TURN_OPTIONS_DIALOG_MAX_WIDTH,
+    alignSelf: 'center',
+    padding: UIConstants.PADDING * 1.5,
+    gap: UIConstants.RHYTHM,
+  },
+  turnOptionsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  turnOptionsTitle: {
+    flex: 1,
+    color: UIConstants.PRIMARY_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Extra_Bold,
+    fontSize: UIConstants.SUBTITLE_FONT_SIZE,
+  },
+  turnOptionsClose: {
+    width: UIConstants.PADDING * 3,
+    height: UIConstants.PADDING * 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  turnOptionsSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: UIConstants.RHYTHM,
+    padding: UIConstants.PADDING,
+    borderRadius: UIConstants.BORDER_RADIUS,
+    backgroundColor: UIConstants.SUBTLE_SURFACE_BACKGROUND,
+    borderWidth: 1,
+    borderColor: UIConstants.DIVIDER_COLOR,
+  },
+  turnOptionsAvatar: {
+    width: UIConstants.PADDING * 3,
+    height: UIConstants.PADDING * 3,
+    borderRadius: UIConstants.BORDER_RADIUS * 1.5,
+  },
+  turnOptionsAvatarFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  turnOptionsAvatarInitial: {
+    color: UIConstants.NAV_TEXT_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Extra_Bold,
+    fontSize: UIConstants.CAPTION_FONT_SIZE,
+  },
+  turnOptionsSummaryCopy: {
+    flex: 1,
+    gap: UIConstants.RHYTHM / 4,
+  },
+  turnOptionsDate: {
+    color: UIConstants.PRIMARY_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Medium,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsTime: {
+    color: UIConstants.MUTED_TEXT_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Regular,
+    fontSize: UIConstants.CAPTION_FONT_SIZE,
+  },
+  turnOptionsConfirmationMessage: {
+    color: UIConstants.BODY_TEXT_SECONDARY,
+    fontFamily: font.Baloo_Paaji_2_Regular,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+    lineHeight: UIConstants.BODY_LINE_HEIGHT,
+  },
+  turnOptionsConfirmationActions: {
+    flexDirection: 'row',
+    gap: UIConstants.RHYTHM,
+  },
+  turnOptionsConfirmationCancelAction: {
+    flex: 1,
+    minHeight: UIConstants.PADDING * 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: UIConstants.DIVIDER_COLOR,
+    borderRadius: UIConstants.BORDER_RADIUS * 2,
+  },
+  turnOptionsConfirmationCancelText: {
+    color: UIConstants.PRIMARY_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Medium,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsPrimaryAction: {
+    minHeight: UIConstants.PADDING * 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: UIConstants.BORDER_RADIUS * 2,
+    backgroundColor: UIConstants.PRIMARY_COLOR,
+  },
+  turnOptionsPrimaryText: {
+    color: UIConstants.NAV_TEXT_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Medium,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsConfirmDeleteAction: {
+    flex: 1,
+    minHeight: UIConstants.PADDING * 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: UIConstants.BORDER_RADIUS * 2,
+    backgroundColor: UIConstants.DANGER_COLOR,
+  },
+  turnOptionsConfirmDeleteText: {
+    color: UIConstants.NAV_TEXT_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Medium,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsDestructiveSection: {
+    borderTopWidth: 1,
+    borderTopColor: UIConstants.DIVIDER_COLOR,
+    paddingTop: UIConstants.RHYTHM / 2,
+  },
+  turnOptionsDeleteAction: {
+    minHeight: UIConstants.PADDING * 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: UIConstants.PADDING,
+  },
+  turnOptionsDeleteText: {
+    color: UIConstants.DANGER_COLOR,
+    fontFamily: font.Baloo_Paaji_2_Medium,
+    fontSize: UIConstants.BODY_FONT_SIZE,
+  },
+  turnOptionsBusyLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: UIConstants.RHYTHM / 2,
   },
 });

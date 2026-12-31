@@ -1,5 +1,15 @@
 import type { PathData } from '../types';
+import { isPathCompleted } from '@utils/isPathCompleted';
 import type { SyncMeta } from './slices/syncSlice';
+
+/**
+ * Progress is derived from the ang number, so every verse on the final ang
+ * reports 100%. A path is complete only once its checkpoint reaches the
+ * scripture's final verse; completionDate is display metadata, not the
+ * completion condition.
+ */
+export const isPathCompletedForHome = (path: Pick<PathData, 'saveData'>): boolean =>
+  isPathCompleted(path.saveData.angNumber, path.saveData.verseId);
 
 /**
  * Home-only display order. Once a path is on the server, its server creation

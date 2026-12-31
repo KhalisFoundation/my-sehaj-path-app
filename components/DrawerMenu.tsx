@@ -1,20 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   TouchableOpacity,
   Animated,
   Modal,
   Pressable,
+  ScrollView,
   Linking,
   StyleSheet,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Dialog } from './Dialog';
-import { BlurView } from '@react-native-community/blur';
+import { ModalBackdrop } from './ModalBackdrop';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   Constants,
+  DrawerIcon,
   EDGES_DRAWER_MENU,
   ErrorConstants,
   KHALIS_FOUNDATION_DONATE_URL,
@@ -32,6 +35,7 @@ import {
   trackEvent,
 } from '@utils';
 import { DonationIcon } from '@icons/Donation.icon';
+import { scaledIconSize, useAppIconScale } from '@icons/useAppIconScale';
 import { startLogin, logout } from '@auth';
 import { DRAWER_MENU_ITEMS } from '../data/drawerMenu';
 import { useAppSelector } from '../store/hooks';
@@ -50,7 +54,16 @@ interface DrawerMenuProps {
   pathId?: number;
   onGoToAngPress?: () => void;
   onSavePress?: () => void;
+  /**
+   * Called once the drawer is fully gone. The drawer is its own window (a
+   * native Modal), and iOS cannot present another Modal while one is still on
+   * screen or closing, so anything that opens a Modal from a drawer tap waits
+   * for this.
+   */
+  onClosed?: () => void;
 }
+
+const DRAWER_WIDTH = 280;
 
 const logoutOverlayStyles = StyleSheet.create({
   overlay: {
@@ -61,7 +74,6 @@ const logoutOverlayStyles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(13, 35, 70, 0.72)',
   },
   text: {
     marginTop: 14,
@@ -79,8 +91,33 @@ const DrawerMenuComponent = ({
   pathId,
   onGoToAngPress,
   onSavePress,
+  onClosed,
 }: DrawerMenuProps) => {
-  const slideAnim = useRef(new Animated.Value(-300)).current;
+  const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  // Read from the close animation, which must not restart when the parent
+  // passes a new callback.
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const [isDrawerMounted, setIsDrawerMounted] = useState(isVisible);
+  // The backdrop follows the panel: fully shown when it is open, gone when it
+  // is closed. It used to stay at full strength until the Modal unmounted.
+  const backdropOpacity = useMemo(
+    () =>
+      slideAnim.interpolate({
+        inputRange: [-DRAWER_WIDTH, 0],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
+      }),
+    [slideAnim]
+  );
+  /**
+   * A destination chosen from the menu, opened once the drawer has closed.
+   *
+   * Navigating first left the drawer's full-screen Modal (and its backdrop) on
+   * top of the new screen for the whole close animation, so Settings appeared
+   * under a white veil with the previous screen's text showing through.
+   */
+  const pendingNavigation = useRef<(() => void) | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [syncRecoveryPrompt, setSyncRecoveryPrompt] = useState<'recovery' | 'restore' | null>(null);
@@ -89,7 +126,13 @@ const DrawerMenuComponent = ({
   const userEmail = useAppSelector((state) => state.auth.email);
   const recoveryNeeded = useAppSelector((state) => state.sync.recoveryNeeded);
   const isOnline = useAppSelector((state) => state.network.isOnline);
+  const iconScale = useAppIconScale();
   const isSignedIn = authStatus === 'signedIn';
+  const drawerIconSize = scaledIconSize(DrawerIcon.SIZE, iconScale);
+  // Keep the original 24pt slot as a minimum touch/layout target, then grow it
+  // with the icon at larger selected app sizes so neither icon nor label crowds
+  // the other in the sidebar.
+  const drawerIconSlotSize = Math.max(DrawerIcon.MINIMUM_SLOT_SIZE, drawerIconSize);
 
   const handleLoginPress = () => {
     trackEvent('AuthButton', 'click', 'Sign in pressed');
@@ -106,6 +149,10 @@ const DrawerMenuComponent = ({
    * account's paths remain would expose that account's data in guest mode.
    */
   const performLogout = async () => {
+    if (!store.getState().network.isOnline && !isFullyBackedUp(store)) {
+      showOfflineBeforeLogoutAlert();
+      return;
+    }
     setIsLoggingOut(true);
     try {
       if (!(await clearLocalDataForLogout(store))) {
@@ -189,6 +236,10 @@ const DrawerMenuComponent = ({
     // this is reachable through ordinary use — reading offline, a failed sync,
     // or logging out before the outbox drains.
     if (!isFullyBackedUp(store)) {
+      if (!store.getState().network.isOnline) {
+        showOfflineBeforeLogoutAlert();
+        return;
+      }
       // How often real users actually hit this gate is the question that decides
       // whether the whole prompt earns its place — and pairs with the
       // 'Sync before logout' event below to show how many finish the sync
@@ -290,20 +341,55 @@ const DrawerMenuComponent = ({
     if (!isVisible) {
       setSyncRecoveryPrompt(null);
     }
+
+    slideAnim.stopAnimation();
     if (isVisible) {
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      Animated.timing(slideAnim, {
-        toValue: -300,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+      // A native Modal is removed as soon as `visible` becomes false. Reset
+      // before mounting it and animate on the next frame, so every open starts
+      // off-screen instead of occasionally reusing the previous resting value.
+      slideAnim.setValue(-DRAWER_WIDTH);
+      // Reopened before a previous close finished: that destination is dropped.
+      pendingNavigation.current = null;
+      setIsDrawerMounted(true);
+      const animationFrame = requestAnimationFrame(() => {
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 250,
+          useNativeDriver: true,
+        }).start();
+      });
+      return () => {
+        cancelAnimationFrame(animationFrame);
+        slideAnim.stopAnimation();
+      };
     }
-  }, [isVisible, slideAnim]);
+
+    if (!isDrawerMounted) {
+      return undefined;
+    }
+
+    const closeAnimation = Animated.timing(slideAnim, {
+      toValue: -DRAWER_WIDTH,
+      duration: 200,
+      useNativeDriver: true,
+    });
+    closeAnimation.start(({ finished }) => {
+      if (finished) {
+        setIsDrawerMounted(false);
+        const navigate = pendingNavigation.current;
+        pendingNavigation.current = null;
+        navigate?.();
+        // After the destination, so a choice that waits for the drawer to be
+        // gone (the Finish sheet) is already registered. iOS reports the end
+        // through the Modal's `onDismiss`, after the native window has really
+        // gone; this point is still before that.
+        if (Platform.OS !== 'ios') {
+          onClosedRef.current?.();
+        }
+      }
+    });
+    return () => closeAnimation.stop();
+  }, [isDrawerMounted, isVisible, slideAnim]);
 
   const handleMenuItemPress = (route: string, label: string) => {
     trackEvent('DrawerMenuNavigation', 'click', `Navigate to ${label}`);
@@ -314,10 +400,10 @@ const DrawerMenuComponent = ({
       onSavePress();
       onClose();
     } else if ((route === 'Progress' || route === 'Streaks') && pathId) {
-      onNavigate(route, pathId);
+      pendingNavigation.current = () => onNavigate(route, pathId);
       onClose();
     } else {
-      onNavigate(route);
+      pendingNavigation.current = () => onNavigate(route);
       onClose();
     }
   };
@@ -328,21 +414,22 @@ const DrawerMenuComponent = ({
 
   return (
     <Modal
-      visible={isVisible}
+      visible={isDrawerMounted}
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
       statusBarTranslucent
       onRequestClose={onClose}
+      onDismiss={Platform.OS === 'ios' ? onClosed : undefined}
     >
       <SafeAreaProvider>
         <View style={DrawerMenuStyles.modalRoot}>
-          <BlurView
-            blurType="light"
-            blurAmount={2}
-            reducedTransparencyFallbackColor={UIConstants.DRAWER_REDUCED_TRANSPARENCY_FALLBACK}
-            style={StyleSheet.absoluteFill}
-          />
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { opacity: backdropOpacity }]}
+          >
+            <ModalBackdrop />
+          </Animated.View>
           <View style={DrawerMenuStyles.drawerRow}>
             <View style={DrawerMenuStyles.drawerSlot}>
               <Animated.View
@@ -355,86 +442,113 @@ const DrawerMenuComponent = ({
                     </View>
                     <Text style={DrawerMenuStyles.headerTitle}>{Constants.KHALIS_SEHAJ_PATH}</Text>
                   </View>
-                  <View style={DrawerMenuStyles.menuItems}>
-                    {menuItems.map((item) => {
-                      return (
+                  <ScrollView
+                    style={DrawerMenuStyles.menuScrollView}
+                    contentContainerStyle={DrawerMenuStyles.menuScrollContent}
+                    showsVerticalScrollIndicator={true}
+                    persistentScrollbar={true}
+                    nestedScrollEnabled={true}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <View style={DrawerMenuStyles.menuItems}>
+                      {menuItems.map((item) => {
+                        return (
+                          <TouchableOpacity
+                            key={item.id}
+                            style={DrawerMenuStyles.menuItem}
+                            onPress={() => handleMenuItemPress(item.route, item.label)}
+                            accessibilityLabel={item.label}
+                            accessibilityRole="button"
+                          >
+                            <View
+                              style={[
+                                DrawerMenuStyles.menuItemIcon,
+                                { width: drawerIconSlotSize, height: drawerIconSlotSize },
+                              ]}
+                            >
+                              <item.Icon width={drawerIconSize} height={drawerIconSize} />
+                            </View>
+                            <Text
+                              style={[
+                                DrawerMenuStyles.menuItemText,
+                                currentRoute === item.route && DrawerMenuStyles.menuItemsHighlight,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                      <TouchableOpacity
+                        style={DrawerMenuStyles.donateButton}
+                        onPress={() => {
+                          trackEvent('DonateButton', 'click', 'Donate button pressed');
+                          Linking.openURL(KHALIS_FOUNDATION_DONATE_URL);
+                        }}
+                        accessibilityLabel={Constants.DONATE}
+                        accessibilityRole="button"
+                      >
+                        <DonationIcon width={drawerIconSize} height={drawerIconSize} />
+                        <Text style={DrawerMenuStyles.donateText}>{Constants.DONATE}</Text>
+                      </TouchableOpacity>
+                      {!isSignedIn ? (
                         <TouchableOpacity
-                          key={item.id}
                           style={DrawerMenuStyles.menuItem}
-                          onPress={() => handleMenuItemPress(item.route, item.label)}
-                          accessibilityLabel={item.label}
+                          onPress={handleLoginPress}
+                          accessibilityLabel={Constants.LOGIN}
                           accessibilityRole="button"
                         >
-                          <View style={DrawerMenuStyles.menuItemIcon}>
-                            <item.Icon width={20} height={20} />
-                          </View>
-                          <Text
+                          <View
                             style={[
-                              DrawerMenuStyles.menuItemText,
-                              currentRoute === item.route && DrawerMenuStyles.menuItemsHighlight,
+                              DrawerMenuStyles.menuItemIcon,
+                              { width: drawerIconSlotSize, height: drawerIconSlotSize },
                             ]}
                           >
-                            {item.label}
-                          </Text>
+                            <LoginIcon width={drawerIconSize} height={drawerIconSize} />
+                          </View>
+                          <Text style={DrawerMenuStyles.menuItemText}>{Constants.LOGIN}</Text>
                         </TouchableOpacity>
-                      );
-                    })}
-                    <TouchableOpacity
-                      style={DrawerMenuStyles.donateButton}
-                      onPress={() => {
-                        trackEvent('DonateButton', 'click', 'Donate button pressed');
-                        Linking.openURL(KHALIS_FOUNDATION_DONATE_URL);
-                      }}
-                      accessibilityLabel={Constants.DONATE}
-                      accessibilityRole="button"
-                    >
-                      <DonationIcon width={20} height={20} />
-                      <Text style={DrawerMenuStyles.donateText}>{Constants.DONATE}</Text>
-                    </TouchableOpacity>
-                    {!isSignedIn ? (
-                      <TouchableOpacity
-                        style={DrawerMenuStyles.menuItem}
-                        onPress={handleLoginPress}
-                        accessibilityLabel={Constants.LOGIN}
-                        accessibilityRole="button"
-                      >
-                        <View style={DrawerMenuStyles.menuItemIcon}>
-                          <LoginIcon width={20} height={20} />
-                        </View>
-                        <Text style={DrawerMenuStyles.menuItemText}>{Constants.LOGIN}</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
-                  {isSignedIn ? (
-                    <View style={DrawerMenuStyles.footer}>
-                      <TouchableOpacity
-                        style={DrawerMenuStyles.logoutButton}
-                        onPress={handleSyncPress}
-                        disabled={isManualSyncing}
-                        accessibilityLabel={Constants.SYNC_NOW}
-                        accessibilityRole="button"
-                      >
-                        <SaveIcon width={20} height={20} color="#11336A" />
-                        <Text style={DrawerMenuStyles.logoutText}>{Constants.SYNC_NOW}</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={DrawerMenuStyles.logoutButton}
-                        onPress={handleLogoutPress}
-                        accessibilityLabel={Constants.LOGOUT}
-                        accessibilityRole="button"
-                      >
-                        <LoginIcon width={20} height={20} color="#11336A" />
-                        <Text style={DrawerMenuStyles.logoutText}>{Constants.LOGOUT}</Text>
-                      </TouchableOpacity>
-                      {userEmail ? (
-                        <View style={DrawerMenuStyles.emailRow}>
-                          <Text style={DrawerMenuStyles.userEmail} numberOfLines={1}>
-                            {userEmail}
-                          </Text>
-                        </View>
                       ) : null}
                     </View>
-                  ) : null}
+                    {isSignedIn ? (
+                      <View style={DrawerMenuStyles.footer}>
+                        <TouchableOpacity
+                          style={DrawerMenuStyles.logoutButton}
+                          onPress={handleSyncPress}
+                          disabled={isManualSyncing}
+                          accessibilityLabel={Constants.SYNC_NOW}
+                          accessibilityRole="button"
+                        >
+                          <SaveIcon
+                            width={drawerIconSize}
+                            height={drawerIconSize}
+                            color={UIConstants.PRIMARY_COLOR}
+                          />
+                          <Text style={DrawerMenuStyles.logoutText}>{Constants.SYNC_NOW}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={DrawerMenuStyles.logoutButton}
+                          onPress={handleLogoutPress}
+                          accessibilityLabel={Constants.LOGOUT}
+                          accessibilityRole="button"
+                        >
+                          <LoginIcon
+                            width={drawerIconSize}
+                            height={drawerIconSize}
+                            color={UIConstants.PRIMARY_COLOR}
+                          />
+                          <Text style={DrawerMenuStyles.logoutText}>{Constants.LOGOUT}</Text>
+                        </TouchableOpacity>
+                        {userEmail ? (
+                          <View style={DrawerMenuStyles.emailRow}>
+                            <Text style={DrawerMenuStyles.userEmail} numberOfLines={1}>
+                              {userEmail}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </ScrollView>
                 </SafeAreaView>
               </Animated.View>
             </View>
@@ -447,6 +561,7 @@ const DrawerMenuComponent = ({
           </View>
           {isLoggingOut ? (
             <View style={logoutOverlayStyles.overlay}>
+              <ModalBackdrop />
               <ActivityIndicator size="large" color="#FFFFFF" />
               <Text style={logoutOverlayStyles.text}>{Constants.LOGGING_OUT}</Text>
             </View>
